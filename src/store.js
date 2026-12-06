@@ -180,3 +180,62 @@ export async function removeBanword(w) {
   }
 }
 export const durable = !!sql;
+
+// ---- Suivi des demandes (tickets) ----
+const memTickets = new Map();
+let memTicketSeq = 0;
+export async function createTicket(t) {
+  if (canUseDatabase()) {
+    try {
+      const r = await sql`insert into modbot.tickets (chat_id, thread_id, message_id, user_id, user_name, question, reason)
+        values (${t.chat_id}, ${t.thread_id ?? null}, ${t.message_id}, ${t.user_id}, ${t.user_name ?? null}, ${t.question}, ${t.reason ?? null})
+        on conflict (chat_id, message_id) do update set reason = excluded.reason returning id`;
+      return r[0].id;
+    } catch (error) { await reportStoreError(error); }
+  }
+  const id = ++memTicketSeq;
+  memTickets.set(id, { id, status: "open", created_at: Date.now(), reminders: 0, ...t });
+  return id;
+}
+export async function setTicketStatus(id, status, by) {
+  if (canUseDatabase()) {
+    try {
+      const r = await sql`update modbot.tickets set status = ${status}, taken_by = coalesce(${by ?? null}, taken_by) where id = ${id} returning id`;
+      return r.length > 0;
+    } catch (error) { await reportStoreError(error); }
+  }
+  const t = memTickets.get(Number(id)); if (!t) return false;
+  t.status = status; if (by) t.taken_by = by; return true;
+}
+export async function answerTicketByMessage(chat, messageId, by) {
+  if (canUseDatabase()) {
+    try {
+      const r = await sql`update modbot.tickets set status = 'answered', taken_by = ${by ?? null}
+        where chat_id = ${chat} and message_id = ${messageId} and status in ('open', 'taken') returning id`;
+      return r.length ? r[0].id : null;
+    } catch (error) { await reportStoreError(error); }
+  }
+  for (const t of memTickets.values()) if (t.chat_id === chat && t.message_id === messageId && ["open", "taken"].includes(t.status)) { t.status = "answered"; return t.id; }
+  return null;
+}
+// Tickets ouverts depuis plus de `hours` heures et pas relancés depuis `gapHours` heures
+export async function dueTickets(hours, gapHours, max = 5) {
+  if (canUseDatabase()) {
+    try {
+      return await sql`select id, user_name, question, created_at, reminders from modbot.tickets
+        where status = 'open' and created_at < now() - make_interval(hours => ${hours})
+          and (last_reminder_at is null or last_reminder_at < now() - make_interval(hours => ${gapHours}))
+          and reminders < 4 order by created_at limit ${max}`;
+    } catch (error) { await reportStoreError(error); return []; }
+  }
+  const now = Date.now();
+  return [...memTickets.values()].filter(t => t.status === "open" && now - t.created_at > hours * 3600000
+    && (!t.last_reminder_at || now - t.last_reminder_at > gapHours * 3600000) && t.reminders < 4).slice(0, max);
+}
+export async function touchReminder(id) {
+  if (canUseDatabase()) {
+    try { await sql`update modbot.tickets set last_reminder_at = now(), reminders = reminders + 1 where id = ${id}`; return; }
+    catch (error) { await reportStoreError(error); }
+  }
+  const t = memTickets.get(Number(id)); if (t) { t.last_reminder_at = Date.now(); t.reminders++; }
+}

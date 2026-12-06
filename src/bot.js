@@ -1,6 +1,7 @@
 import { Bot } from "grammy";
 import { addWarn, resetWarns, markJoined, hoursSinceJoin, bumpFlood, clearFlood, rateHit, inc, listBanwords, addBanword, removeBanword, setStoreErrorHandler } from "./store.js";
 import { askCM, aiEnabled } from "./ai.js";
+import { registerFeatures, openTicket, markAnsweredByAdminReply, feedbackKeyboard, askInterest } from "./features.js";
 
 const env = process.env;
 export const bot = new Bot(env.BOT_TOKEN || "missing", { client: { timeoutSeconds: 5 } });
@@ -182,9 +183,9 @@ bot.on("message:new_chat_members", async (ctx) => {
   for (const u of ctx.msg.new_chat_members) await welcome(ctx, u);
   try { await ctx.deleteMessage(); } catch {}
 });
-bot.on("callback_query:data", async (ctx) => {
+bot.on("callback_query:data", async (ctx, next) => {
   const d = ctx.callbackQuery.data || "";
-  if (!d.startsWith("verif:")) return ctx.answerCallbackQuery();
+  if (!d.startsWith("verif:")) return next();
   if (String(ctx.from.id) !== d.slice(6)) return ctx.answerCallbackQuery({ text: "Ce bouton est réservé au nouveau membre.", show_alert: true });
   try {
     const chat = await ctx.api.getChat(ctx.chat.id);
@@ -198,8 +199,10 @@ bot.on("callback_query:data", async (ctx) => {
     await inc("membres vérifiés");
     await ctx.answerCallbackQuery({ text: "Merci, vous pouvez écrire.", show_alert: false });
     await ctx.deleteMessage().catch(() => {});
+    await askInterest(bot, ctx);
   } catch { await ctx.answerCallbackQuery({ text: "Une erreur est survenue, réessayez.", show_alert: true }); }
 });
+registerFeatures(bot, { isAdmin: (ctx) => isAdmin(ctx).then((v) => v !== false) });
 bot.on("message:left_chat_member", async (ctx) => { try { await ctx.deleteMessage(); } catch {} });
 bot.on("chat_member", async (ctx) => {
   const u = ctx.chatMember.new_chat_member;
@@ -303,10 +306,10 @@ async function cmAnswer(ctx, text) {
   try {
     await ctx.replyWithChatAction("typing").catch(() => {});
     const r = await askCM(text, { topic, replyTo });
-    if (r.escalate) { await inc("questions transmises à l'équipe"); await teamNotify(ctx, text, r.reason); }
+    if (r.escalate) { await inc("questions transmises à l'équipe"); const tid = await openTicket(bot, ctx, text, r.reason); if (!tid) await teamNotify(ctx, text, r.reason); }
     else await inc("réponses automatiques");
     const out = r.text || "Je transmets votre question à l'équipe, qui vous répond ici chaque jour de 10h à minuit.";
-    await ctx.reply(out, { reply_parameters: { message_id: ctx.msg.message_id, allow_sending_without_reply: true } });
+    await ctx.reply(out, { reply_parameters: { message_id: ctx.msg.message_id, allow_sending_without_reply: true }, ...(r.escalate || !r.text ? {} : { reply_markup: feedbackKeyboard(ctx.from.id) }) });
   } catch (e) {
     console.error("Assistant CM indisponible :", e?.name || "erreur inconnue");
     await teamNotify(ctx, text, "assistant indisponible");
@@ -326,7 +329,7 @@ bot.on(["message", "edited_message"], async (ctx) => {
   }
   if (msg.new_chat_members || msg.left_chat_member || msg.pinned_message || msg.forum_topic_created) return;
   if (ctx.from.is_bot) return;
-  if ((await isAdmin(ctx)) !== false) return;
+  if ((await isAdmin(ctx)) !== false) { await markAnsweredByAdminReply(ctx); return; }
 
   const text = msg.text || msg.caption || "";
   // 1. Données sensibles : suppression + alerte de sécurité
