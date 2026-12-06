@@ -1,0 +1,205 @@
+import assert from "node:assert/strict";
+import { after, beforeEach, test } from "node:test";
+
+process.env.BOT_TOKEN = "123456:test-token";
+process.env.ANTHROPIC_API_KEY = "test-key-not-a-secret";
+process.env.DATABASE_URL = "";
+process.env.LOG_CHAT_ID = "-100999000";
+
+const telegramCalls = [];
+const sentMessages = [];
+const aiRequests = [];
+let aiResponses = [];
+let siteResponses = [];
+let membershipStatus = "member";
+let nextMessageId = 1000;
+const originalFetch = globalThis.fetch;
+const { bot } = await import("../src/bot.js");
+const { lireSite } = await import("../src/ai.js");
+
+bot.botInfo = { id: 900000, is_bot: true, first_name: "GNAKRY ModBot", username: "GnakryModBot" };
+bot.api.config.use(async (_previous, method, payload) => {
+  telegramCalls.push({ method, payload });
+  let result = true;
+  if (method === "getChatMember") {
+    result = { status: membershipStatus, user: { id: payload.user_id, is_bot: false, first_name: "Membre" } };
+  } else if (method === "getChat") {
+    result = { id: payload.chat_id, type: "supergroup", permissions: { can_send_messages: true } };
+  } else if (method === "sendMessage") {
+    result = {
+      message_id: nextMessageId++,
+      date: 1,
+      chat: { id: payload.chat_id, type: "supergroup", title: "Groupe test" },
+      text: payload.text,
+      reply_markup: payload.reply_markup
+    };
+    sentMessages.push({ payload, result });
+  }
+  return { ok: true, result };
+});
+
+globalThis.fetch = async (input, init) => {
+  const url = String(input);
+  if (url === "https://api.anthropic.com/v1/messages") {
+    aiRequests.push(JSON.parse(init.body));
+    const content = aiResponses.shift();
+    if (!content) throw new Error("Aucune réponse IA simulée.");
+    return new Response(JSON.stringify({ content }), { status: 200 });
+  }
+  if (siteResponses.length) {
+    const response = siteResponses.shift();
+    return new Response(response.body || "", { status: response.status, headers: response.headers });
+  }
+  return originalFetch(input, init);
+};
+
+after(() => {
+  globalThis.fetch = originalFetch;
+});
+
+beforeEach(() => {
+  telegramCalls.length = 0;
+  sentMessages.length = 0;
+  aiRequests.length = 0;
+  aiResponses = [];
+  siteResponses = [];
+  membershipStatus = "member";
+});
+
+function messageUpdate(updateId, text, { userId = updateId + 100, chatId = -100123000, entities = [] } = {}) {
+  return {
+    update_id: updateId,
+    message: {
+      message_id: updateId,
+      date: 1,
+      chat: { id: chatId, type: "supergroup", title: "GNAKRY – Support test", username: "gnakry_test" },
+      from: { id: userId, is_bot: false, first_name: "Membre" },
+      text,
+      entities
+    }
+  };
+}
+
+test("supprime un lien externe et conserve un domaine GNAKRY autorisé", async () => {
+  await bot.handleUpdate(messageUpdate(1001, "Consultez https://example.com/a"));
+  assert.ok(telegramCalls.some(c => c.method === "deleteMessage" && c.payload.message_id === 1001));
+
+  telegramCalls.length = 0;
+  await bot.handleUpdate(messageUpdate(1002, "Consultez https://gnakry.africa"));
+  assert.ok(!telegramCalls.some(c => c.method === "deleteMessage"));
+});
+
+test("rejette un faux domaine qui ajoute un suffixe hostile", async () => {
+  await bot.handleUpdate(messageUpdate(1003, "Consultez https://gnakry.africa.evil.com"));
+  assert.ok(telegramCalls.some(c => c.method === "deleteMessage" && c.payload.message_id === 1003));
+});
+
+test("supprime un numéro de carte mais conserve un code postal", async () => {
+  await bot.handleUpdate(messageUpdate(1004, "Ma carte est 4111 1111 1111 1111"));
+  assert.ok(telegramCalls.some(c => c.method === "deleteMessage" && c.payload.message_id === 1004));
+
+  telegramCalls.length = 0;
+  await bot.handleUpdate(messageUpdate(1005, "Mon code postal est 1000"));
+  assert.ok(!telegramCalls.some(c => c.method === "deleteMessage"));
+});
+
+test("répond à une question produit via l'IA simulée", async () => {
+  aiResponses.push([{ type: "text", text: "GnakryPay est une solution de paiement pour les entreprises." }]);
+  await bot.handleUpdate(messageUpdate(1006, "Comment fonctionne GnakryPay ?"));
+  assert.equal(aiRequests.length, 1);
+  assert.ok(sentMessages.some(m => m.payload.text.includes("solution de paiement")));
+});
+
+test("transmet une question de paiement à l'équipe", async () => {
+  aiResponses.push(
+    [{ type: "tool_use", id: "tool-1", name: "transmettre_equipe", input: { raison: "Question sur un paiement" } }],
+    [{ type: "text", text: "L'équipe va vérifier votre paiement et vous répondre ici." }]
+  );
+  await bot.handleUpdate(messageUpdate(1007, "Pourquoi mon paiement n'apparaît-il pas ?"));
+  assert.ok(sentMessages.some(m => m.payload.text.includes("À traiter par l'équipe")));
+  assert.ok(sentMessages.some(m => m.payload.text.includes("va vérifier votre paiement")));
+});
+
+test("restreint les nouveaux membres, puis les libère après vérification", async () => {
+  membershipStatus = "administrator";
+  await bot.handleUpdate({
+    update_id: 1014,
+    message: {
+      message_id: 1014,
+      date: 1,
+      chat: { id: -100128000, type: "supergroup", title: "Groupe test" },
+      from: { id: 1, is_bot: false, first_name: "Admin" },
+      new_chat_members: [{ id: 7000, is_bot: false, first_name: "Admin ajouté" }]
+    }
+  });
+  assert.ok(!telegramCalls.some(c => c.method === "restrictChatMember" && c.payload.user_id === 7000));
+
+  membershipStatus = "member";
+  const member = { id: 7001, is_bot: false, first_name: "Nouveau" };
+  await bot.handleUpdate({
+    update_id: 1008,
+    message: {
+      message_id: 1008,
+      date: 1,
+      chat: { id: -100128000, type: "supergroup", title: "Groupe test" },
+      from: { id: 1, is_bot: false, first_name: "Admin" },
+      new_chat_members: [member]
+    }
+  });
+  assert.ok(telegramCalls.some(c => c.method === "restrictChatMember" && c.payload.user_id === member.id && c.payload.permissions.can_send_messages === false));
+  const welcome = sentMessages.find(m => m.payload.reply_markup?.inline_keyboard?.[0]?.[0]?.callback_data === `verif:${member.id}`);
+  assert.ok(welcome);
+
+  await bot.handleUpdate({
+    update_id: 1009,
+    callback_query: {
+      id: "callback-1",
+      from: member,
+      message: { message_id: welcome.result.message_id, date: 1, chat: { id: -100128000, type: "supergroup" } },
+      data: `verif:${member.id}`
+    }
+  });
+  assert.ok(telegramCalls.some(c => c.method === "restrictChatMember" && c.payload.user_id === member.id && c.payload.permissions.can_send_messages === true));
+});
+
+test("/id est réservé aux administrateurs et renvoie l'identifiant du groupe", async () => {
+  membershipStatus = "administrator";
+  await bot.handleUpdate(messageUpdate(1010, "/id", {
+    chatId: -100129000,
+    entities: [{ offset: 0, length: 3, type: "bot_command" }]
+  }));
+  assert.ok(sentMessages.some(m => m.payload.text === "ID de ce groupe : -100129000."));
+
+  membershipStatus = "member";
+  sentMessages.length = 0;
+  await bot.handleUpdate(messageUpdate(1011, "/id", {
+    chatId: -100129001,
+    entities: [{ offset: 0, length: 3, type: "bot_command" }]
+  }));
+  assert.ok(!sentMessages.some(m => m.payload.text.startsWith("ID de ce groupe")));
+});
+
+test("/regles répond dans un groupe", async () => {
+  await bot.handleUpdate(messageUpdate(1015, "/regles", {
+    entities: [{ offset: 0, length: 7, type: "bot_command" }]
+  }));
+  assert.ok(sentMessages.some(m => m.payload.text.includes("Règles de l'espace GNAKRY")));
+});
+
+test("ne modère pas un administrateur et ne traite qu'une fois un update_id", async () => {
+  membershipStatus = "administrator";
+  await bot.handleUpdate(messageUpdate(1012, "Lien à vérifier https://example.com"));
+  assert.ok(!telegramCalls.some(c => c.method === "deleteMessage"));
+
+  telegramCalls.length = 0;
+  membershipStatus = "member";
+  const update = messageUpdate(1013, "Message ordinaire sans action");
+  await Promise.all([bot.handleUpdate(update), bot.handleUpdate(update)]);
+  assert.equal(telegramCalls.filter(c => c.method === "getChatMember").length, 1);
+});
+
+test("n'autorise pas les sous-domaines ni les redirections hors liste dans lire_site", async () => {
+  assert.equal(await lireSite("https://evil.gnakry.africa"), "Domaine non autorisé.");
+  siteResponses.push({ status: 302, headers: { location: "https://evil.example/" } });
+  assert.equal(await lireSite("https://gnakry.africa"), "Redirection non autorisée.");
+});

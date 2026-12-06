@@ -1,9 +1,9 @@
 import { Bot } from "grammy";
-import { addWarn, resetWarns, markJoined, hoursSinceJoin, bumpFlood, clearFlood, rateHit, inc, listBanwords, addBanword, removeBanword } from "./store.js";
+import { addWarn, resetWarns, markJoined, hoursSinceJoin, bumpFlood, clearFlood, rateHit, inc, listBanwords, addBanword, removeBanword, setStoreErrorHandler } from "./store.js";
 import { askCM, aiEnabled } from "./ai.js";
 
 const env = process.env;
-export const bot = new Bot(env.BOT_TOKEN || "missing");
+export const bot = new Bot(env.BOT_TOKEN || "missing", { client: { timeoutSeconds: 5 } });
 
 const DEFAULT_DOMAINS = "gnakry.africa,gnakrypay.com,gnakrysms.com,watshop.africa,popytech.com,t.me/GnakrySupport,t.me/GnakryPay,t.me/GnakrySMS,t.me/GnakryCard,t.me/GnakryTalent,t.me/WatsShop,t.me/GnakryDev";
 const ALLOWED = (env.ALLOWED_DOMAINS || DEFAULT_DOMAINS).split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
@@ -11,7 +11,6 @@ const NEW_H = Number(env.NEW_MEMBER_NO_LINK_HOURS || 24);
 const MUTE_AT = Number(env.WARN_MUTE_AT || 3);
 const BAN_AT = Number(env.WARN_BAN_AT || 5);
 const MUTE_H = Number(env.MUTE_HOURS || 24);
-const LOG = env.LOG_CHAT_ID || "";
 
 
 const SPAM_WORDS = [
@@ -30,34 +29,49 @@ const luhn = (digits) => {
   }
   return sum % 10 === 0;
 };
-const hasCardNumber = (t) => {
+export const hasCardNumber = (t) => {
   const m = t.replace(/[ -]/g, " ").match(/\b(?:\d[ ]?){13,19}\b/g) || [];
   return m.some(x => { const d = x.replace(/\s/g, ""); return d.length >= 13 && d.length <= 19 && luhn(d); });
 };
-const hasSecret = (t) =>
+export const hasSecret = (t) =>
   /\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{10,}/.test(t) ||
   /\bAKIA[0-9A-Z]{16}\b/.test(t) ||
   /\b(otp|pin|code\s+(re[cç]u|sms|de\s+(v[ée]rification|confirmation|s[ée]curit[ée])|secret))\b\D{0,25}\d{4,8}\b/i.test(t) ||
   /\b\d{4,8}\b\D{0,15}\b(est\s+)?(mon|le)\s+(otp|code\s+(re[cç]u|sms|de\s+v[ée]rification))/i.test(t) ||
   /(mot de passe|password|mdp)\s*[:=]/i.test(t);
 
-function extractLinks(msg) {
+export function extractLinks(msg) {
   const text = msg.text || msg.caption || "";
   const ents = msg.entities || msg.caption_entities || [];
   const out = [];
   for (const e of ents) {
-    if (e.type === "url") out.push(text.substr(e.offset, e.length));
+    if (e.type === "url") out.push(text.substring(e.offset, e.offset + e.length));
     if (e.type === "text_link") out.push(e.url);
-    if (e.type === "mention" && /bot$/i.test(text.substr(e.offset, e.length))) out.push("@bot");
+    if (e.type === "mention" && /bot$/i.test(text.substring(e.offset, e.offset + e.length))) out.push("@bot");
   }
-  const rx = /\b(?:https?:\/\/|www\.|t\.me\/|[a-z0-9-]+\.(?:com|net|org|io|app|xyz|ru|info|co|africa|gn|me|ly|cc|top|site|online|link|click)\b)\S*/gi;
-  (text.match(rx) || []).forEach(l => out.push(l));
+  const rx = /\b(?:https?:\/\/|www\.|t\.me\/|(?:[a-z0-9-]+\.)+[a-z]{2,})\S*/gi;
+  for (const match of text.matchAll(rx)) {
+    if (match.index > 0 && text[match.index - 1] === "@") continue;
+    out.push(match[0].replace(/[),.!?;:]+$/g, ""));
+  }
   return out;
 }
-const allowedLink = (l) => {
-  const x = l.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "");
-  return ALLOWED.some(a => x === a || x.startsWith(a + "/") || x.startsWith(a + "?") || x.endsWith("." + a));
-};
+export function allowedLink(link) {
+  const raw = String(link || "").trim();
+  if (!raw || raw === "@bot") return false;
+  let url;
+  try { url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`); }
+  catch { return false; }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.port) return false;
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  const path = url.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
+  return ALLOWED.some((entry) => {
+    const [allowedHost, ...allowedPath] = entry.split("/");
+    if (host !== allowedHost) return false;
+    const prefix = allowedPath.join("/");
+    return !prefix || path === prefix || path.startsWith(prefix + "/");
+  });
+}
 
 async function isAdmin(ctx) {
   if (!ctx.from) return false;
@@ -65,10 +79,32 @@ async function isAdmin(ctx) {
   try {
     const m = await ctx.getChatMember(ctx.from.id);
     return m.status === "creator" || m.status === "administrator";
-  } catch { return false; }
+  } catch (error) {
+    console.error("Vérification des droits Telegram impossible :", error?.name || "erreur inconnue");
+    await teamNotify(ctx, "Vérification des droits d'administration impossible");
+    return null;
+  }
+}
+async function isChatAdmin(ctx, userId) {
+  try {
+    const member = await ctx.api.getChatMember(ctx.chat.id, userId);
+    return member.status === "creator" || member.status === "administrator";
+  } catch (error) {
+    console.error("Vérification du nouveau membre impossible :", error?.name || "erreur inconnue");
+    await teamNotify(ctx, "Vérification des droits du nouveau membre impossible");
+    return null;
+  }
 }
 const mention = (u) => u.username ? `@${u.username}` : u.first_name;
-async function log(text) { if (LOG) try { await bot.api.sendMessage(LOG, text); } catch {} }
+function scheduleCleanup(task, delay) {
+  const timer = setTimeout(task, delay);
+  timer.unref?.();
+}
+async function log(text) {
+  if (!env.LOG_CHAT_ID) return;
+  try { await bot.api.sendMessage(env.LOG_CHAT_ID, text); }
+  catch (error) { console.error("Envoi du journal Telegram impossible :", error?.name || "erreur inconnue"); }
+}
 
 async function punish(ctx, reason) {
   const n = await addWarn(ctx.chat.id, ctx.from.id);
@@ -84,7 +120,7 @@ async function punish(ctx, reason) {
     } catch {}
   }
   const notice = await ctx.reply(`${mention(ctx.from)}, message supprimé : ${reason} (${action}).`, { message_thread_id: ctx.msg?.message_thread_id }).catch(() => null);
-  if (notice) setTimeout(() => bot.api.deleteMessage(ctx.chat.id, notice.message_id).catch(() => {}), 15000);
+  if (notice) scheduleCleanup(() => bot.api.deleteMessage(ctx.chat.id, notice.message_id).catch(() => {}), 15000);
   await log(`🛡️ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : ${reason}\nAction : ${action}`);
 }
 
@@ -98,19 +134,49 @@ bot.use(async (ctx, next) => {
   await next();
 });
 
+const seenUpdates = new Map();
+const inFlightUpdates = new Set();
+const UPDATE_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_SEEN_UPDATES = 10000;
+bot.use(async (ctx, next) => {
+  const id = ctx.update.update_id;
+  if (!Number.isSafeInteger(id)) return next();
+  const now = Date.now();
+  for (const [seenId, time] of seenUpdates) {
+    if (now - time <= UPDATE_TTL_MS) break;
+    seenUpdates.delete(seenId);
+  }
+  if (seenUpdates.has(id) || inFlightUpdates.has(id)) return;
+  inFlightUpdates.add(id);
+  try {
+    await next();
+    seenUpdates.set(id, now);
+    while (seenUpdates.size > MAX_SEEN_UPDATES) seenUpdates.delete(seenUpdates.keys().next().value);
+  } finally {
+    inFlightUpdates.delete(id);
+  }
+});
+
 // Supprime les messages de service (arrivées/départs) pour garder les sujets propres, et suit les nouveaux membres.
 // Bienvenue + vérification : le nouveau membre est mis en lecture seule jusqu'à ce qu'il clique sur le bouton.
 async function welcome(ctx, u) {
   if (u.is_bot) return;
+  if ((await isChatAdmin(ctx, u.id)) !== false) return;
   if (!(await rateHit(`welcome:${ctx.chat.id}:${u.id}`, 60, 1))) return;
   await markJoined(ctx.chat.id, u.id);
   await inc("nouveaux membres");
-  try { await ctx.api.restrictChatMember(ctx.chat.id, u.id, { can_send_messages: false }); } catch {}
+  let restricted = true;
+  try { await ctx.api.restrictChatMember(ctx.chat.id, u.id, { can_send_messages: false }); }
+  catch (error) {
+    restricted = false;
+    console.error("Restriction du nouveau membre impossible :", error?.name || "erreur inconnue");
+    await teamNotify(ctx, "Restriction du nouveau membre impossible");
+  }
   const m = await ctx.api.sendMessage(ctx.chat.id,
-    `Bienvenue ${mention(u)} dans l'espace d'échange GNAKRY !\nPour écrire ici, cliquez sur le bouton ci-dessous, puis posez votre question dans le sujet de votre produit. L'équipe répond chaque jour de 10h à minuit. Tapez /regles pour lire les règles.`,
+    `Bienvenue ${mention(u)} dans l'espace d'échange GNAKRY !\n${restricted ? "Pour écrire ici, cliquez sur le bouton ci-dessous, puis posez votre question dans le sujet de votre produit." : "La vérification n'a pas pu être activée ; l'équipe a été alertée."} L'équipe répond chaque jour de 10h à minuit. Tapez /regles pour lire les règles.`,
     { reply_markup: { inline_keyboard: [[{ text: "✅ Je ne suis pas un robot", callback_data: "verif:" + u.id }]] } }
   ).catch(() => null);
-  if (m) setTimeout(() => ctx.api.deleteMessage(ctx.chat.id, m.message_id).catch(() => {}), 55000);
+  if (m) scheduleCleanup(() => ctx.api.deleteMessage(ctx.chat.id, m.message_id).catch(() => {}), 55000);
 }
 bot.on("message:new_chat_members", async (ctx) => {
   for (const u of ctx.msg.new_chat_members) await welcome(ctx, u);
@@ -142,6 +208,10 @@ bot.on("chat_member", async (ctx) => {
 
 // Commandes d'administration
 const target = (ctx) => ctx.msg.reply_to_message?.from;
+bot.command("id", async (ctx) => {
+  if (ctx.chat.type === "private" || !(await isAdmin(ctx))) return;
+  await ctx.reply(`ID de ce groupe : ${ctx.chat.id}.`);
+});
 bot.command("warn", async (ctx) => {
   if (!(await isAdmin(ctx))) return;
   const t = target(ctx); if (!t) return ctx.reply("Répondez au message du membre avec /warn.");
@@ -177,10 +247,6 @@ bot.command("resetwarns", async (ctx) => {
   const t = target(ctx); if (!t) return;
   await resetWarns(ctx.chat.id, t.id); await ctx.reply(`Avertissements de ${mention(t)} remis à zéro.`);
 });
-bot.command("id", async (ctx) => {
-  if (ctx.chat.type !== "private" && !(await isAdmin(ctx))) return;
-  await ctx.reply(`Identifiant de cette conversation : ${ctx.chat.id}`);
-});
 bot.command("banword", async (ctx) => {
   if (!(await isAdmin(ctx))) return;
   const w = String(ctx.match || "").trim().toLowerCase();
@@ -206,13 +272,31 @@ bot.command("start", (ctx) => ctx.chat.type === "private" ? ctx.reply("Bonjour, 
 const QUESTION = /\?|^(comment|combien|quand|où|ou est|est-ce|pourquoi|quel|quelle|quels|quelles|puis-je|peut-on|peux-tu|pouvez|c'est quoi|qu'est|y a-t-il|existe|je veux|je voudrais|besoin|aide|bonjour.*(info|renseign))/i;
 async function teamNotify(ctx, text, reason) {
   const chat = process.env.LOG_CHAT_ID;
-  if (!chat) return;
+  if (!chat) {
+    console.warn("LOG_CHAT_ID absent : notification équipe non envoyée.");
+    return;
+  }
   const c = ctx.chat, m = ctx.msg;
   const link = c.type !== "private" && c.username ? `https://t.me/${c.username}/${m.message_thread_id ? m.message_thread_id + "/" : ""}${m.message_id}` : "";
-  await bot.api.sendMessage(chat, `📨 À traiter par l'équipe\nDe : ${mention(ctx.from)}${c.type === "private" ? " (message privé)" : ` dans ${c.title || ""}`}\nMotif : ${reason || "question sans réponse certaine"}\nMessage : ${text.slice(0, 500)}${link ? "\nLien : " + link : ""}`).catch(() => {});
+  try {
+    await bot.api.sendMessage(chat, `📨 À traiter par l'équipe\nDe : ${ctx.from ? mention(ctx.from) : "membre"}${c.type === "private" ? " (message privé)" : ` dans ${c.title || ""}`}\nMotif : ${reason || "question sans réponse certaine"}\nMessage : ${text.slice(0, 500)}${link ? "\nLien : " + link : ""}`);
+  } catch (error) {
+    console.error("Transmission à l'équipe impossible :", error?.name || "erreur inconnue");
+  }
 }
+let lastStoreAlert = 0;
+setStoreErrorHandler(async (label) => {
+  if (!env.LOG_CHAT_ID || Date.now() - lastStoreAlert < 10 * 60 * 1000) return;
+  lastStoreAlert = Date.now();
+  try { await bot.api.sendMessage(env.LOG_CHAT_ID, `⚠️ Base de données indisponible (${label}). Le bot utilise temporairement son stockage mémoire.`); }
+  catch (error) { console.error("Alerte base de données non envoyée :", error?.name || "erreur inconnue"); }
+});
 async function cmAnswer(ctx, text) {
-  if (!aiEnabled) return;
+  if (!aiEnabled) {
+    await teamNotify(ctx, text, "assistant IA non configuré");
+    await ctx.reply("Je transmets votre question à l'équipe, qui vous répond ici chaque jour de 10h à minuit.");
+    return;
+  }
   if (!(await rateHit("ai:" + ctx.from.id, 3600, 8))) return;
   const topic = ctx.msg.reply_to_message?.forum_topic_created?.name;
   const replyTo = ctx.msg.reply_to_message?.from?.id === bot.botInfo?.id ? ctx.msg.reply_to_message.text : undefined;
@@ -224,8 +308,11 @@ async function cmAnswer(ctx, text) {
     const out = r.text || "Je transmets votre question à l'équipe, qui vous répond ici chaque jour de 10h à minuit.";
     await ctx.reply(out, { reply_parameters: { message_id: ctx.msg.message_id, allow_sending_without_reply: true } });
   } catch (e) {
-    console.error("CM:", e.message);
+    console.error("Assistant CM indisponible :", e?.name || "erreur inconnue");
     await teamNotify(ctx, text, "assistant indisponible");
+    await ctx.reply("Je rencontre un problème technique ; l'équipe est prévenue et vous répondra ici.").catch((error) => {
+      console.error("Réponse de secours impossible :", error?.name || "erreur inconnue");
+    });
   }
 }
 
@@ -238,14 +325,15 @@ bot.on(["message", "edited_message"], async (ctx) => {
     return cmAnswer(ctx, t);
   }
   if (msg.new_chat_members || msg.left_chat_member || msg.pinned_message || msg.forum_topic_created) return;
-  if (ctx.from.is_bot || (await isAdmin(ctx))) return;
+  if (ctx.from.is_bot) return;
+  if ((await isAdmin(ctx)) !== false) return;
 
   const text = msg.text || msg.caption || "";
   // 1. Données sensibles : suppression + alerte de sécurité
   if (hasCardNumber(text) || hasSecret(text)) {
     try { await ctx.deleteMessage(); } catch {}
     const n = await ctx.reply(`${mention(ctx.from)}, votre message a été supprimé pour votre sécurité : ne partagez jamais ici de mot de passe, clé API, code reçu par SMS ou numéro de carte.`, { message_thread_id: msg.message_thread_id }).catch(() => null);
-    if (n) setTimeout(() => bot.api.deleteMessage(ctx.chat.id, n.message_id).catch(() => {}), 20000);
+    if (n) scheduleCleanup(() => bot.api.deleteMessage(ctx.chat.id, n.message_id).catch(() => {}), 20000);
     await log(`🔐 Donnée sensible supprimée dans ${ctx.chat.title} (${mention(ctx.from)}).`);
     return;
   }

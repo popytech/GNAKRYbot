@@ -11,7 +11,11 @@ export default async function (req, res) {
   else {
     const rows = await statsToday();
     const date = new Date().toLocaleDateString("fr-FR", { timeZone: "Africa/Conakry" });
-    text = rows.length ? `📊 Bilan GNAKRY du ${date}\n` + rows.map(([k, n]) => `• ${k} : ${n}`).join("\n") : `📊 Bilan GNAKRY du ${date}\nAucune activité enregistrée aujourd'hui.`;
+    text = rows === null
+      ? "📊 Bilan du jour : la base de données est indisponible, les statistiques n'ont pas pu être lues."
+      : rows.length
+        ? `📊 Bilan GNAKRY du ${date}\n` + rows.map(([k, n]) => `• ${k} : ${n}`).join("\n")
+        : `📊 Bilan GNAKRY du ${date}\nAucune activité enregistrée aujourd'hui.`;
   }
   await bot.api.sendMessage(chat, text);
   res.status(200).send("Rapport envoyé.");

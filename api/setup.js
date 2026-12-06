@@ -3,8 +3,8 @@ import { allowedUpdates } from "../src/bot.js";
 export default async function (req, res) {
   const token = process.env.BOT_TOKEN;
   if (!token) return res.status(500).send("BOT_TOKEN manquant dans les variables Vercel.");
-  const host = req.headers["x-forwarded-host"] || req.headers.host;
-  const body = { url: `https://${host}/api/webhook`, allowed_updates: allowedUpdates, drop_pending_updates: true };
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || "gnakry-modbot.vercel.app";
+  const body = { url: `https://${host}/api/webhook`, allowed_updates: allowedUpdates };
   if (process.env.WEBHOOK_SECRET) body.secret_token = process.env.WEBHOOK_SECRET;
   const r = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json();
