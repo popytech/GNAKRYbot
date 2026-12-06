@@ -151,6 +151,106 @@ export async function statsToday() {
   }
 }
 
+function requirePostDatabase() {
+  if (!canUseDatabase()) throw new Error("Stockage durable indisponible pour les publications.");
+}
+
+async function postQuery(label, query) {
+  requirePostDatabase();
+  try { return await query(); }
+  catch (error) {
+    await reportStoreError(error);
+    throw new Error(label);
+  }
+}
+
+export async function getRecentPosts(channel, limit = 30) {
+  const safeLimit = Math.max(1, Math.min(30, Math.floor(Number(limit) || 30)));
+  return postQuery("Historique des publications indisponible.", () =>
+    sql`select id, channel, slot, kind, topic, body, status, message_id, created_at, posted_at
+      from modbot.posts where channel = ${channel}
+      order by created_at desc limit ${safeLimit}`
+  );
+}
+
+export async function findPostForSlot(channel, slot, start, end) {
+  const rows = await postQuery("Vérification du créneau indisponible.", () =>
+    sql`select id, status from modbot.posts
+      where channel = ${channel} and slot = ${slot}
+        and created_at >= ${start} and created_at < ${end}
+      order by created_at desc limit 1`
+  );
+  return rows[0] || null;
+}
+
+export async function createPost({ channel, slot, kind, topic, body, status }) {
+  const rows = await postQuery("Enregistrement du brouillon impossible.", () =>
+    sql`insert into modbot.posts (channel, slot, kind, topic, body, status)
+      values (${channel}, ${slot}, ${kind}, ${topic}, ${body}, ${status})
+      returning id, channel, slot, kind, topic, body, status, message_id, created_at, posted_at`
+  );
+  return rows[0];
+}
+
+export async function claimDraft(id) {
+  const rows = await postQuery("Réservation du brouillon impossible.", () =>
+    sql`update modbot.posts set status = 'publishing'
+      where id = ${id} and status = 'draft'
+      returning id, channel, slot, kind, topic, body, status, message_id, created_at, posted_at`
+  );
+  return rows[0] || null;
+}
+
+export async function updatePostStatus(id, status, messageId = null) {
+  const rows = await postQuery("Mise à jour de la publication impossible.", () =>
+    sql`update modbot.posts
+      set status = ${status},
+          message_id = coalesce(${messageId}, message_id),
+          posted_at = case when ${status} = 'posted' then now() else posted_at end
+      where id = ${id}
+      returning id, channel, slot, kind, topic, body, status, message_id, created_at, posted_at`
+  );
+  return rows[0] || null;
+}
+
+export async function rejectDraft(id) {
+  const rows = await postQuery("Rejet du brouillon impossible.", () =>
+    sql`update modbot.posts set status = 'rejected'
+      where id = ${id} and status = 'draft'
+      returning id, channel, slot, kind, topic, body, status, message_id, created_at, posted_at`
+  );
+  return rows[0] || null;
+}
+
+const AUTOPOST_CONTROL_CHANNEL = "__autopost_control__";
+
+export async function isAutopostPaused() {
+  const rows = await postQuery("État des publications indisponible.", () =>
+    sql`select topic from modbot.posts
+      where channel = ${AUTOPOST_CONTROL_CHANNEL} and kind = 'control'
+      order by created_at desc, id desc limit 1`
+  );
+  return rows[0]?.topic === "paused";
+}
+
+export async function setAutopostPaused(paused) {
+  await postQuery("Modification de la pause impossible.", () =>
+    sql`insert into modbot.posts (channel, slot, kind, topic, body, status)
+      values (${AUTOPOST_CONTROL_CHANNEL}, 'control', 'control', ${paused ? "paused" : "active"},
+        ${paused ? "Publications suspendues par un administrateur." : "Publications reprises par un administrateur."}, 'control')`
+  );
+}
+
+export async function getPostsForDay(start, end) {
+  return postQuery("Bilan des publications indisponible.", () =>
+    sql`select channel, slot, kind, topic, status, created_at, posted_at
+      from modbot.posts
+      where (status = 'posted' and posted_at >= ${start} and posted_at < ${end})
+         or (status = 'rejected' and created_at >= ${start} and created_at < ${end})
+      order by coalesce(posted_at, created_at)`
+  );
+}
+
 // ---- Mots interdits modifiables par les administrateurs ----
 export async function listBanwords() {
   const env = (process.env.BANNED_WORDS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);

@@ -2,6 +2,8 @@ import { Bot } from "grammy";
 import { addWarn, resetWarns, markJoined, hoursSinceJoin, bumpFlood, clearFlood, rateHit, inc, listBanwords, addBanword, removeBanword, setStoreErrorHandler } from "./store.js";
 import { askCM, aiEnabled } from "./ai.js";
 import { registerFeatures, openTicket, markAnsweredByAdminReply, feedbackKeyboard, askInterest } from "./features.js";
+import { CHANNELS, resolveChannel } from "./channels.js";
+import { approveDraft, checkChannelAccess, createPublication, getAutopostMode, rejectPublicationDraft, setPublicationPause } from "./autopost.js";
 
 const env = process.env;
 export const bot = new Bot(env.BOT_TOKEN || "missing", { client: { timeoutSeconds: 5 } });
@@ -96,6 +98,10 @@ async function isChatAdmin(ctx, userId) {
     return null;
   }
 }
+async function isTeamAdmin(ctx) {
+  if (!env.LOG_CHAT_ID || String(ctx.chat?.id) !== String(env.LOG_CHAT_ID)) return false;
+  return (await isAdmin(ctx)) === true;
+}
 const mention = (u) => u.username ? `@${u.username}` : u.first_name;
 function scheduleCleanup(task, delay) {
   const timer = setTimeout(task, delay);
@@ -183,8 +189,33 @@ bot.on("message:new_chat_members", async (ctx) => {
   for (const u of ctx.msg.new_chat_members) await welcome(ctx, u);
   try { await ctx.deleteMessage(); } catch {}
 });
+
+export async function handleDraftAction(ctx, action, id, {
+  publish = approveDraft,
+  reject = rejectPublicationDraft
+} = {}) {
+  if (!(await isTeamAdmin(ctx))) {
+    return ctx.answerCallbackQuery({ text: "Action réservée aux administrateurs du groupe d'équipe.", show_alert: true });
+  }
+  try {
+    const result = action === "publish" ? await publish(id, { api: bot.api }) : await reject(id);
+    if (!result) return ctx.answerCallbackQuery({ text: "Ce brouillon a déjà été traité.", show_alert: true });
+    await ctx.editMessageReplyMarkup({ inline_keyboard: [] }).catch(() => {});
+    const message = action === "publish"
+      ? result.status === "posted" ? `Publication envoyée sur ${result.channel}.` : `Échec de publication sur ${result.channel}.`
+      : `Brouillon rejeté : ${result.topic}.`;
+    return ctx.answerCallbackQuery({ text: message, show_alert: result.status === "failed" || result.status === "sent_status_unknown" });
+  } catch (error) {
+    console.error("Traitement du brouillon impossible :", error?.name || "erreur inconnue");
+    return ctx.answerCallbackQuery({ text: "Le brouillon n'a pas pu être traité. Vérifiez les droits du bot et la base.", show_alert: true });
+  }
+}
+
 bot.on("callback_query:data", async (ctx, next) => {
   const d = ctx.callbackQuery.data || "";
+  if (d.startsWith("post:") || d.startsWith("reject:")) {
+    return handleDraftAction(ctx, d.startsWith("post:") ? "publish" : "reject", d.slice(d.indexOf(":") + 1));
+  }
   if (!d.startsWith("verif:")) return next();
   if (String(ctx.from.id) !== d.slice(6)) return ctx.answerCallbackQuery({ text: "Ce bouton est réservé au nouveau membre.", show_alert: true });
   try {
@@ -202,7 +233,7 @@ bot.on("callback_query:data", async (ctx, next) => {
     await askInterest(bot, ctx);
   } catch { await ctx.answerCallbackQuery({ text: "Une erreur est survenue, réessayez.", show_alert: true }); }
 });
-registerFeatures(bot, { isAdmin: (ctx) => isAdmin(ctx).then((v) => v !== false) });
+registerFeatures(bot, { isAdmin });
 bot.on("message:left_chat_member", async (ctx) => { try { await ctx.deleteMessage(); } catch {} });
 bot.on("chat_member", async (ctx) => {
   const u = ctx.chatMember.new_chat_member;
@@ -214,6 +245,59 @@ const target = (ctx) => ctx.msg.reply_to_message?.from;
 bot.command("id", async (ctx) => {
   if (ctx.chat.type === "private" || !(await isAdmin(ctx))) return;
   await ctx.reply(`ID de ce groupe : ${ctx.chat.id}.`);
+});
+bot.command("post", async (ctx) => {
+  if (!(await isTeamAdmin(ctx))) return ctx.reply("Commande réservée aux administrateurs du groupe d'équipe.");
+  const channel = resolveChannel(ctx.match);
+  if (!channel) return ctx.reply(`Indiquez une chaîne : ${CHANNELS.map((item) => item.key).join(", ")}.`);
+  if (!channel.target) return ctx.reply(`${channel.name} n'est pas configurée : ajoutez sa variable d'environnement.`);
+  try {
+    const result = await createPublication(channel, { api: bot.api, slot: "manual", kind: "feature", mode: getAutopostMode() });
+    if (result.status === "not_admin") return ctx.reply(`Je ne suis pas administrateur publiant de ${channel.name}.`);
+    if (result.status === "draft") return ctx.reply(`Brouillon envoyé pour validation : ${result.topic}.`);
+    if (result.status === "posted") return ctx.reply(`Publication envoyée sur ${channel.name} : ${result.topic}.`);
+    return ctx.reply(`La publication n'a pas abouti (${result.status}).`);
+  } catch (error) {
+    console.error("Génération manuelle impossible :", error?.name || "erreur inconnue");
+    return ctx.reply("La publication n'a pas pu être préparée. Vérifiez la base, la clé IA et le groupe d'équipe.");
+  }
+});
+bot.command("verifier_chaines", async (ctx) => {
+  if (!(await isTeamAdmin(ctx))) return ctx.reply("Commande réservée aux administrateurs du groupe d'équipe.");
+  try {
+    const results = await checkChannelAccess(bot.api);
+    const lines = results.map((item) => {
+      const state = item.status === "ready" ? "✅ administrateur publiant"
+        : item.status === "not_admin" ? "❌ bot non administrateur publiant"
+          : item.status === "not_configured" ? "⚠️ identifiant manquant"
+            : "⚠️ vérification impossible";
+      return `• ${item.channel} : ${state}`;
+    });
+    await ctx.reply(`Accès aux chaînes :\n${lines.join("\n")}`);
+  } catch (error) {
+    console.error("Vérification des chaînes impossible :", error?.name || "erreur inconnue");
+    await ctx.reply("La vérification des chaînes n'a pas abouti. Vérifiez le token du bot et réessayez.");
+  }
+});
+bot.command("pause", async (ctx) => {
+  if (!(await isTeamAdmin(ctx))) return ctx.reply("Commande réservée aux administrateurs du groupe d'équipe.");
+  try {
+    await setPublicationPause(true);
+    await ctx.reply("Publications automatiques suspendues.");
+  } catch (error) {
+    console.error("Mise en pause des publications impossible :", error?.name || "erreur inconnue");
+    await ctx.reply("Impossible de suspendre les publications : vérifiez la base de données.");
+  }
+});
+bot.command("reprendre", async (ctx) => {
+  if (!(await isTeamAdmin(ctx))) return ctx.reply("Commande réservée aux administrateurs du groupe d'équipe.");
+  try {
+    await setPublicationPause(false);
+    await ctx.reply("Publications automatiques reprises.");
+  } catch (error) {
+    console.error("Reprise des publications impossible :", error?.name || "erreur inconnue");
+    await ctx.reply("Impossible de reprendre les publications : vérifiez la base de données.");
+  }
 });
 bot.command("warn", async (ctx) => {
   if (!(await isAdmin(ctx))) return;

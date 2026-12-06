@@ -14,7 +14,7 @@ let siteResponses = [];
 let membershipStatus = "member";
 let nextMessageId = 1000;
 const originalFetch = globalThis.fetch;
-const { bot } = await import("../src/bot.js");
+const { bot, handleDraftAction } = await import("../src/bot.js");
 const { lireSite } = await import("../src/ai.js");
 
 bot.botInfo = { id: 900000, is_bot: true, first_name: "GNAKRY ModBot", username: "GnakryModBot" };
@@ -202,4 +202,25 @@ test("n'autorise pas les sous-domaines ni les redirections hors liste dans lire_
   assert.equal(await lireSite("https://evil.gnakry.africa"), "Domaine non autorisé.");
   siteResponses.push({ status: 302, headers: { location: "https://evil.example/" } });
   assert.equal(await lireSite("https://gnakry.africa"), "Redirection non autorisée.");
+});
+
+test("seuls les administrateurs du groupe d'équipe peuvent valider un brouillon", async () => {
+  let published = false;
+  let callbackAnswer;
+  const ctx = {
+    chat: { id: -100999000 },
+    from: { id: 100 },
+    msg: {},
+    getChatMember: async () => ({ status: membershipStatus }),
+    editMessageReplyMarkup: async () => true,
+    answerCallbackQuery: async (answer) => { callbackAnswer = answer; }
+  };
+  membershipStatus = "member";
+  await handleDraftAction(ctx, "publish", "1", { publish: async () => { published = true; return { status: "posted", channel: "pay" }; } });
+  assert.equal(published, false);
+  assert.equal(callbackAnswer.show_alert, true);
+
+  membershipStatus = "administrator";
+  await handleDraftAction(ctx, "publish", "1", { publish: async () => { published = true; return { status: "posted", channel: "pay" }; } });
+  assert.equal(published, true);
 });

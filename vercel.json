@@ -1,7 +1,11 @@
 {
   "functions": {
     "api/webhook.js": { "maxDuration": 30 },
-    "api/report.js": { "maxDuration": 15 }
+    "api/report.js": { "maxDuration": 15 },
+    "api/cron.js": { "maxDuration": 60 }
   },
-  "crons": [{ "path": "/api/report", "schedule": "55 23 * * *" }]
+  "crons": [
+    { "path": "/api/cron", "schedule": "0 8 * * *" },
+    { "path": "/api/cron", "schedule": "0 20 * * *" }
+  ]
 }
