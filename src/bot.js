@@ -177,6 +177,10 @@ bot.command("resetwarns", async (ctx) => {
   const t = target(ctx); if (!t) return;
   await resetWarns(ctx.chat.id, t.id); await ctx.reply(`Avertissements de ${mention(t)} remis à zéro.`);
 });
+bot.command("id", async (ctx) => {
+  if (ctx.chat.type !== "private" && !(await isAdmin(ctx))) return;
+  await ctx.reply(`Identifiant de cette conversation : ${ctx.chat.id}`);
+});
 bot.command("banword", async (ctx) => {
   if (!(await isAdmin(ctx))) return;
   const w = String(ctx.match || "").trim().toLowerCase();
