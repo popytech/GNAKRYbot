@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node src/polling.js",
-    "check": "node --check src/bot.js && node --check src/polling.js && node --check src/store.js && node --check src/features.js && node --check src/products.js && node --check src/kb.js && node --check src/channels.js && node --check src/autopost.js && node --check src/daily-report.js && node --check api/webhook.js && node --check api/setup.js && node --check api/report.js && node --check api/cron.js && node --check src/ai.js",
+    "check": "node --check src/bot.js && node --check src/polling.js && node --check src/store.js && node --check src/postformat.js && node --check src/features.js && node --check src/products.js && node --check src/kb.js && node --check src/channels.js && node --check src/autopost.js && node --check src/daily-report.js && node --check api/webhook.js && node --check api/setup.js && node --check api/report.js && node --check api/cron.js && node --check src/ai.js",
     "test": "node --test"
   },
   "dependencies": {

@@ -1,3 +1,4 @@
+import { formatPost, postOptions } from "./postformat.js";
 import { InlineKeyboard } from "grammy";
 import { PRODUCTS, SUPPORT_GROUP, productKeyFromText } from "./products.js";
 import { createTicket, setTicketStatus, answerTicketByMessage, dueTickets, touchReminder, inc, rateHit } from "./store.js";
@@ -139,9 +140,9 @@ export function registerFeatures(bot, { isAdmin }) {
     const p = m && PRODUCTS[m[1]];
     if (!p || !p.channel) return ctx.answerCallbackQuery({ text: "Aperçu illisible, recommencez.", show_alert: true });
     const body = m[3].trim();
-    const post = `📣 ${p.name}\n\n${body}${p.site ? "\n\n" + p.site : ""}\n\nUne question ? t.me/GnakrySupport`;
+    const post = formatPost(`${p.name}\n\n${body}`) + (p.site ? `\n\n🔗 ${p.site}` : "");
     const done = [];
-    try { await ctx.api.sendMessage(p.channel, post, { link_preview_options: { is_disabled: true } }); done.push("chaîne " + p.channel); } catch (e) { done.push("chaîne : échec (le bot est-il administrateur ?)"); }
+    try { await ctx.api.sendMessage(p.channel, post, postOptions()); done.push("chaîne " + p.channel); } catch (e) { done.push("chaîne : échec (le bot est-il administrateur ?)"); }
     try { await ctx.api.sendMessage(SUPPORT_GROUP, `📣 Nouveauté ${p.name}\n\n${body}${p.channel ? "\n\nDétails : t.me/" + p.channel.replace(/^@/, "") : ""}`, { link_preview_options: { is_disabled: true } }); done.push("groupe d'échange"); } catch (e) { done.push("groupe : échec"); }
     await inc("annonces diffusées");
     await ctx.answerCallbackQuery({ text: "Diffusion terminée." });

@@ -1,3 +1,4 @@
+import { formatPost, postOptions } from "./postformat.js";
 import { CHANNELS } from "./channels.js";
 import { decodePostBody, generatePost } from "./ai.js";
 import {
@@ -71,11 +72,12 @@ export async function checkChannelAccess(api, channels = CHANNELS) {
 }
 
 export async function sendPublication(api, target, body) {
+  const html = formatPost(body.text);
   if (!body.poll) {
-    const sent = await api.sendMessage(target, body.text);
+    const sent = await api.sendMessage(target, html, postOptions());
     return sent.message_id;
   }
-  const intro = await api.sendMessage(target, body.text);
+  const intro = await api.sendMessage(target, html, postOptions());
   try {
     const poll = await api.sendPoll(target, body.poll.question, body.poll.options);
     return poll.message_id;
