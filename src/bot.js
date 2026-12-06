@@ -4,7 +4,8 @@ import { addWarn, resetWarns, markJoined, hoursSinceJoin, bumpFlood, clearFlood 
 const env = process.env;
 export const bot = new Bot(env.BOT_TOKEN || "missing");
 
-const ALLOWED = (env.ALLOWED_DOMAINS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+const DEFAULT_DOMAINS = "gnakry.africa,gnakrypay.com,gnakrysms.com,watshop.africa,popytech.com,t.me/GnakrySupport,t.me/GnakryPay,t.me/GnakrySMS,t.me/GnakryCard,t.me/GnakryTalent,t.me/WatsShop,t.me/GnakryDev";
+const ALLOWED = (env.ALLOWED_DOMAINS || DEFAULT_DOMAINS).split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
 const NEW_H = Number(env.NEW_MEMBER_NO_LINK_HOURS || 24);
 const MUTE_AT = Number(env.WARN_MUTE_AT || 3);
 const BAN_AT = Number(env.WARN_BAN_AT || 5);

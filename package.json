@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node src/polling.js",
-    "check": "node --check src/bot.js && node --check src/polling.js && node --check api/webhook.js"
+    "check": "node --check src/bot.js && node --check src/polling.js && node --check api/webhook.js && node --check api/setup.js"
   },
   "dependencies": {
     "grammy": "^1.30.0",
