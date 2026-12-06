@@ -1,5 +1,6 @@
 import { Bot } from "grammy";
-import { addWarn, resetWarns, markJoined, hoursSinceJoin, bumpFlood, clearFlood } from "./store.js";
+import { addWarn, resetWarns, markJoined, hoursSinceJoin, bumpFlood, clearFlood, rateHit, inc, listBanwords, addBanword, removeBanword } from "./store.js";
+import { askCM, aiEnabled } from "./ai.js";
 
 const env = process.env;
 export const bot = new Bot(env.BOT_TOKEN || "missing");
@@ -71,6 +72,7 @@ async function log(text) { if (LOG) try { await bot.api.sendMessage(LOG, text); 
 
 async function punish(ctx, reason) {
   const n = await addWarn(ctx.chat.id, ctx.from.id);
+  await inc("supprimé : " + reason);
   try { await ctx.deleteMessage(); } catch {}
   let action = `avertissement ${n}/${MUTE_AT}`;
   if (n >= BAN_AT) {
@@ -97,14 +99,45 @@ bot.use(async (ctx, next) => {
 });
 
 // Supprime les messages de service (arrivées/départs) pour garder les sujets propres, et suit les nouveaux membres.
+// Bienvenue + vérification : le nouveau membre est mis en lecture seule jusqu'à ce qu'il clique sur le bouton.
+async function welcome(ctx, u) {
+  if (u.is_bot) return;
+  if (!(await rateHit(`welcome:${ctx.chat.id}:${u.id}`, 60, 1))) return;
+  await markJoined(ctx.chat.id, u.id);
+  await inc("nouveaux membres");
+  try { await ctx.api.restrictChatMember(ctx.chat.id, u.id, { can_send_messages: false }); } catch {}
+  const m = await ctx.api.sendMessage(ctx.chat.id,
+    `Bienvenue ${mention(u)} dans l'espace d'échange GNAKRY !\nPour écrire ici, cliquez sur le bouton ci-dessous, puis posez votre question dans le sujet de votre produit. L'équipe répond chaque jour de 10h à minuit. Tapez /regles pour lire les règles.`,
+    { reply_markup: { inline_keyboard: [[{ text: "✅ Je ne suis pas un robot", callback_data: "verif:" + u.id }]] } }
+  ).catch(() => null);
+  if (m) setTimeout(() => ctx.api.deleteMessage(ctx.chat.id, m.message_id).catch(() => {}), 55000);
+}
 bot.on("message:new_chat_members", async (ctx) => {
-  for (const u of ctx.msg.new_chat_members) await markJoined(ctx.chat.id, u.id);
+  for (const u of ctx.msg.new_chat_members) await welcome(ctx, u);
   try { await ctx.deleteMessage(); } catch {}
+});
+bot.on("callback_query:data", async (ctx) => {
+  const d = ctx.callbackQuery.data || "";
+  if (!d.startsWith("verif:")) return ctx.answerCallbackQuery();
+  if (String(ctx.from.id) !== d.slice(6)) return ctx.answerCallbackQuery({ text: "Ce bouton est réservé au nouveau membre.", show_alert: true });
+  try {
+    const chat = await ctx.api.getChat(ctx.chat.id);
+    const p = chat.permissions || {};
+    await ctx.api.restrictChatMember(ctx.chat.id, ctx.from.id, {
+      can_send_messages: true, can_send_audios: p.can_send_audios ?? true, can_send_documents: p.can_send_documents ?? true,
+      can_send_photos: p.can_send_photos ?? true, can_send_videos: p.can_send_videos ?? true, can_send_video_notes: p.can_send_video_notes ?? true,
+      can_send_voice_notes: p.can_send_voice_notes ?? true, can_send_polls: p.can_send_polls ?? true,
+      can_send_other_messages: p.can_send_other_messages ?? true, can_add_web_page_previews: p.can_add_web_page_previews ?? false
+    });
+    await inc("membres vérifiés");
+    await ctx.answerCallbackQuery({ text: "Merci, vous pouvez écrire.", show_alert: false });
+    await ctx.deleteMessage().catch(() => {});
+  } catch { await ctx.answerCallbackQuery({ text: "Une erreur est survenue, réessayez.", show_alert: true }); }
 });
 bot.on("message:left_chat_member", async (ctx) => { try { await ctx.deleteMessage(); } catch {} });
 bot.on("chat_member", async (ctx) => {
   const u = ctx.chatMember.new_chat_member;
-  if (u.status === "member") await markJoined(ctx.chat.id, u.user.id);
+  if (u.status === "member" && ctx.chatMember.old_chat_member.status !== "member" && ctx.chatMember.old_chat_member.status !== "restricted") await welcome(ctx, u.user);
 });
 
 // Commandes d'administration
@@ -144,15 +177,62 @@ bot.command("resetwarns", async (ctx) => {
   const t = target(ctx); if (!t) return;
   await resetWarns(ctx.chat.id, t.id); await ctx.reply(`Avertissements de ${mention(t)} remis à zéro.`);
 });
+bot.command("banword", async (ctx) => {
+  if (!(await isAdmin(ctx))) return;
+  const w = String(ctx.match || "").trim().toLowerCase();
+  if (w.length < 3) return ctx.reply("Usage : /banword mot (3 lettres minimum).");
+  await addBanword(w); await ctx.reply(`« ${w} » est maintenant interdit.`);
+});
+bot.command("unbanword", async (ctx) => {
+  if (!(await isAdmin(ctx))) return;
+  const w = String(ctx.match || "").trim().toLowerCase();
+  await removeBanword(w); await ctx.reply(`« ${w} » n'est plus interdit.`);
+});
+bot.command("banwords", async (ctx) => {
+  if (!(await isAdmin(ctx))) return;
+  const l = await listBanwords(); await ctx.reply(l.length ? "Mots interdits : " + l.join(", ") : "Aucun mot interdit personnalisé.");
+});
 bot.command("regles", (ctx) => ctx.reply(
   "Règles de l'espace GNAKRY :\n1. Postez dans le sujet de votre produit.\n2. Ne partagez jamais mot de passe, clé API, code reçu par SMS ou numéro de carte.\n3. Pas de publicité, ni de liens non sollicités.\n4. Restez courtois.\nL'équipe répond chaque jour de 10h à minuit."
 ));
-bot.command("start", (ctx) => ctx.chat.type === "private" ? ctx.reply("Je modère les espaces d'échange GNAKRY. Pour une question, rejoignez t.me/GnakrySupport.") : null);
+bot.command("start", (ctx) => ctx.chat.type === "private" ? ctx.reply("Bonjour, je suis l'assistant GNAKRY. Posez-moi votre question sur GnakryPay, GNAKRYSMS, GNAKRYCARD, GNAKRYTALENT, WatsShop, Témoin ou GNAKRY DEV. L'équipe répond aussi chaque jour de 10h à minuit sur t.me/GnakrySupport.") : null);
 
 // Modération des messages
+
+const QUESTION = /\?|^(comment|combien|quand|où|ou est|est-ce|pourquoi|quel|quelle|quels|quelles|puis-je|peut-on|peux-tu|pouvez|c'est quoi|qu'est|y a-t-il|existe|je veux|je voudrais|besoin|aide|bonjour.*(info|renseign))/i;
+async function teamNotify(ctx, text, reason) {
+  const chat = process.env.LOG_CHAT_ID;
+  if (!chat) return;
+  const c = ctx.chat, m = ctx.msg;
+  const link = c.type !== "private" && c.username ? `https://t.me/${c.username}/${m.message_thread_id ? m.message_thread_id + "/" : ""}${m.message_id}` : "";
+  await bot.api.sendMessage(chat, `📨 À traiter par l'équipe\nDe : ${mention(ctx.from)}${c.type === "private" ? " (message privé)" : ` dans ${c.title || ""}`}\nMotif : ${reason || "question sans réponse certaine"}\nMessage : ${text.slice(0, 500)}${link ? "\nLien : " + link : ""}`).catch(() => {});
+}
+async function cmAnswer(ctx, text) {
+  if (!aiEnabled) return;
+  if (!(await rateHit("ai:" + ctx.from.id, 3600, 8))) return;
+  const topic = ctx.msg.reply_to_message?.forum_topic_created?.name;
+  const replyTo = ctx.msg.reply_to_message?.from?.id === bot.botInfo?.id ? ctx.msg.reply_to_message.text : undefined;
+  try {
+    await ctx.replyWithChatAction("typing").catch(() => {});
+    const r = await askCM(text, { topic, replyTo });
+    if (r.escalate) { await inc("questions transmises à l'équipe"); await teamNotify(ctx, text, r.reason); }
+    else await inc("réponses automatiques");
+    const out = r.text || "Je transmets votre question à l'équipe, qui vous répond ici chaque jour de 10h à minuit.";
+    await ctx.reply(out, { reply_parameters: { message_id: ctx.msg.message_id, allow_sending_without_reply: true } });
+  } catch (e) {
+    console.error("CM:", e.message);
+    await teamNotify(ctx, text, "assistant indisponible");
+  }
+}
+
 bot.on(["message", "edited_message"], async (ctx) => {
   const msg = ctx.msg;
-  if (!ctx.chat || ctx.chat.type === "private" || !ctx.from) return;
+  if (!ctx.chat || !ctx.from) return;
+  if (ctx.chat.type === "private") {
+    const t = msg.text || "";
+    if (ctx.update.edited_message || !t || t.startsWith("/")) return;
+    return cmAnswer(ctx, t);
+  }
   if (msg.new_chat_members || msg.left_chat_member || msg.pinned_message || msg.forum_topic_created) return;
   if (ctx.from.is_bot || (await isAdmin(ctx))) return;
 
@@ -181,13 +261,23 @@ bot.on(["message", "edited_message"], async (ctx) => {
   // 4. Spam par mots-clés
   if (SPAM_WORDS.some(r => r.test(text))) return punish(ctx, "message promotionnel / indésirable");
 
+  // 4b. Mots interdits (liste modifiable avec /banword)
+  const low = text.toLowerCase();
+  if ((await listBanwords()).some(w => low.includes(w))) return punish(ctx, "mot interdit");
+
   // 5. Majuscules excessives
   const letters = text.replace(/[^A-Za-zÀ-ÿ]/g, "");
   if (letters.length > 25 && letters.replace(/[^A-ZÀ-Ý]/g, "").length / letters.length > 0.8) return punish(ctx, "trop de majuscules");
 
   // 6. Flood : plus de 6 messages en 10 s
   if ((await bumpFlood(ctx.chat.id, ctx.from.id)) > 6) { await clearFlood(ctx.chat.id, ctx.from.id); return punish(ctx, "envoi trop rapide (flood)"); }
+
+  // 7. Réponse du CM automatique aux vraies questions (jamais sur les modifications de message)
+  if (ctx.update.edited_message || text.length < 8) return;
+  const mentioned = bot.botInfo && new RegExp("@" + bot.botInfo.username, "i").test(text);
+  const toBot = msg.reply_to_message?.from?.id === bot.botInfo?.id;
+  if (mentioned || toBot || QUESTION.test(text)) await cmAnswer(ctx, text.replace(new RegExp("@" + (bot.botInfo?.username || "_"), "ig"), "").trim());
 });
 
 bot.catch((e) => console.error("Erreur bot :", e.error?.message || e));
-export const allowedUpdates = ["message", "edited_message", "chat_member", "my_chat_member"];
+export const allowedUpdates = ["message", "edited_message", "chat_member", "my_chat_member", "callback_query"];

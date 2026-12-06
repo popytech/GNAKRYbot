@@ -17,3 +17,7 @@ Bot de modération des espaces d'échange GNAKRY (groupe + sujets).
 
 ## Stockage durable (recommandé sur Vercel)
 Les tables `modbot.warns`, `modbot.members` et `modbot.flood` existent dans Supabase. Renseignez `DATABASE_URL` (Supabase → Connect → Transaction pooler) pour que sanctions, arrivées et anti-flood survivent entre deux appels. Sans cette variable, le bot garde ces données en mémoire (peu fiable sur Vercel).
+
+## Fonctions CM
+- **Réponses par produit** : `src/kb.js` (base de connaissances publique, à compléter) + lecture des sites officiels. Nécessite `ANTHROPIC_API_KEY`. Si le bot n'est pas sûr, il transmet à l'équipe (`LOG_CHAT_ID`).
+- **Bienvenue + vérification** des nouveaux membres (bouton), **mots interdits** (`/banword`), **bilan quotidien** (`/api/report`, 23h55 UTC), **page d'accueil** (`public/index.html`).

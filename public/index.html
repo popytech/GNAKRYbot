@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GNAKRY ModBot — le community manager des espaces GNAKRY</title>
+<meta name="description" content="GNAKRY ModBot protège et anime les communautés GNAKRY sur Telegram : modération, accueil des nouveaux membres et réponses sur nos produits.">
+<meta property="og:title" content="GNAKRY ModBot">
+<meta property="og:description" content="Le community manager officiel des espaces d'échange GNAKRY sur Telegram.">
+<meta name="theme-color" content="#0E1A2B">
+<style>
+:root{--bleu:#165DFF;--nuit:#0E1A2B;--noir:#111;--gris:#C8D1E0;--cyan:#22D3EE;--blanc:#fff}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--nuit);color:var(--gris);line-height:1.6;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1040px;margin:0 auto;padding:0 24px}
+header{padding:20px 0}
+header .wrap{display:flex;align-items:center;justify-content:space-between}
+.logo{font-weight:800;letter-spacing:.08em;color:var(--blanc);text-decoration:none;font-size:15px}
+.logo span{color:var(--cyan)}
+nav a{font-size:14px;text-decoration:none;margin-left:22px;color:var(--gris)}
+nav a:hover{color:var(--blanc)}
+.hero{padding:72px 0 88px;background:radial-gradient(900px 400px at 80% -10%,rgba(22,93,255,.35),transparent 70%),radial-gradient(600px 300px at 0% 10%,rgba(34,211,238,.12),transparent 70%)}
+.tag{display:inline-flex;gap:8px;align-items:center;font-size:13px;border:1px solid rgba(200,209,224,.25);border-radius:99px;padding:6px 14px;color:var(--gris)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 0 4px rgba(34,211,238,.2)}
+h1{color:var(--blanc);font-size:clamp(34px,6vw,60px);line-height:1.08;letter-spacing:-.02em;margin:22px 0 18px;max-width:14em}
+h1 em{font-style:normal;color:var(--cyan)}
+.lead{font-size:clamp(17px,2.2vw,20px);max-width:36em;color:var(--gris)}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:34px}
+.btn{display:inline-block;padding:14px 24px;border-radius:12px;font-weight:600;text-decoration:none;font-size:16px;transition:transform .15s,background .15s}
+.btn.p{background:var(--bleu);color:var(--blanc)}
+.btn.p:hover{background:#2c6dff;transform:translateY(-1px)}
+.btn.s{border:1px solid rgba(200,209,224,.35);color:var(--blanc)}
+.btn.s:hover{border-color:var(--cyan)}
+section{padding:72px 0}
+h2{color:var(--blanc);font-size:clamp(26px,4vw,36px);letter-spacing:-.01em;margin-bottom:12px}
+.sub{max-width:38em;margin-bottom:36px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.card{background:rgba(255,255,255,.04);border:1px solid rgba(200,209,224,.14);border-radius:16px;padding:24px}
+.card h3{color:var(--blanc);font-size:18px;margin-bottom:8px}
+.card p{font-size:15px}
+.num{color:var(--cyan);font-weight:700;font-size:13px;letter-spacing:.1em;margin-bottom:10px}
+.light{background:#0a1320;border-top:1px solid rgba(200,209,224,.08);border-bottom:1px solid rgba(200,209,224,.08)}
+.cmds{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.cmds div{display:flex;gap:14px;align-items:baseline;padding:12px 16px;background:rgba(255,255,255,.04);border-radius:12px;font-size:15px}
+code{font-family:ui-monospace,Consolas,monospace;color:var(--cyan);font-size:14px;white-space:nowrap}
+.links{display:flex;flex-wrap:wrap;gap:10px}
+.links a{padding:10px 18px;border:1px solid rgba(200,209,224,.25);border-radius:99px;text-decoration:none;font-size:15px;color:var(--blanc)}
+.links a:hover{border-color:var(--cyan);color:var(--cyan)}
+.safe{border-left:3px solid var(--cyan);padding:6px 0 6px 20px;max-width:42em;color:var(--blanc)}
+footer{padding:40px 0;font-size:14px;border-top:1px solid rgba(200,209,224,.08)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between}
+@media(max-width:560px){nav{display:none}.hero{padding:48px 0 56px}section{padding:52px 0}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="logo" href="#">GNAKRY<span>.</span>MODBOT</a>
+  <nav><a href="#fonctions">Fonctions</a><a href="#commandes">Commandes</a><a href="#espaces">Nos espaces</a></nav>
+</div></header>
+
+<main>
+<div class="hero"><div class="wrap">
+  <span class="tag"><span class="dot"></span> Équipe disponible chaque jour, de 10h à minuit</span>
+  <h1>Des communautés GNAKRY <em>propres</em>, accueillantes et bien servies.</h1>
+  <p class="lead">GNAKRY ModBot est le community manager officiel de nos espaces Telegram. Il protège les membres contre les liens dangereux et le spam, accueille les nouveaux arrivants et répond aux questions sur nos produits.</p>
+  <div class="cta">
+    <a class="btn p" href="https://t.me/GnakrySupport">Rejoindre l'espace d'échange</a>
+    <a class="btn s" href="https://t.me/GnakryModBot">Parler au bot</a>
+  </div>
+</div></div>
+
+<section id="fonctions"><div class="wrap">
+  <h2>Ce que fait le bot</h2>
+  <p class="sub">Six missions, chaque jour, pour que l'équipe se concentre sur ce qui compte : vous répondre.</p>
+  <div class="grid">
+    <div class="card"><div class="num">01</div><h3>Réponses sur nos produits</h3><p>GnakryPay, GNAKRYSMS, GNAKRYCARD, GNAKRYTALENT, WatsShop, Témoin, GNAKRY DEV : le bot répond à partir des informations officielles. S'il n'est pas sûr, il passe la main à l'équipe.</p></div>
+    <div class="card"><div class="num">02</div><h3>Accueil des nouveaux</h3><p>Chaque nouveau membre reçoit un message de bienvenue, les règles et le sujet adapté à son produit.</p></div>
+    <div class="card"><div class="num">03</div><h3>Relais vers l'équipe</h3><p>Un paiement, un compte, un devis ? Votre demande est transmise à l'équipe, qui vous répond directement.</p></div>
+    <div class="card"><div class="num">04</div><h3>Protection anti-spam</h3><p>Liens non autorisés, publicités, messages transférés, flood et mots interdits sont retirés automatiquement, avec avertissement.</p></div>
+    <div class="card"><div class="num">05</div><h3>Bilan quotidien</h3><p>Chaque soir, l'équipe reçoit un résumé : questions traitées, messages retirés, nouveaux membres.</p></div>
+    <div class="card"><div class="num">06</div><h3>Données sensibles</h3><p>Mot de passe, clé API, code SMS ou numéro de carte partagé par erreur : le message est supprimé immédiatement.</p></div>
+  </div>
+</div></section>
+
+<section class="light"><div class="wrap">
+  <p class="safe"><strong>Votre sécurité d'abord.</strong> L'équipe GNAKRY et ce bot ne vous demandent jamais un mot de passe, une clé API, un code reçu par SMS ou un numéro de carte. Si quelqu'un le fait, ne répondez pas et signalez-le.</p>
+</div></section>
+
+<section id="commandes"><div class="wrap">
+  <h2>Commandes utiles</h2>
+  <p class="sub">Pour tous les membres, et pour les administrateurs du groupe.</p>
+  <div class="cmds">
+    <div><code>/regles</code><span>Afficher les règles de l'espace GNAKRY</span></div>
+    <div><code>/warn</code><span>(admin) Avertir un membre</span></div>
+    <div><code>/mute [heures]</code><span>(admin) Réduire un membre au silence</span></div>
+    <div><code>/unmute</code><span>(admin) Rendre la parole</span></div>
+    <div><code>/ban</code> <code>/unban</code><span>(admin) Bannir ou débannir</span></div>
+    <div><code>/banword mot</code><span>(admin) Ajouter un mot interdit</span></div>
+  </div>
+</div></section>
+
+<section id="espaces" class="light"><div class="wrap">
+  <h2>Nos espaces officiels</h2>
+  <p class="sub">Rejoignez l'espace d'échange pour poser vos questions, et les chaînes de vos produits pour suivre les annonces.</p>
+  <div class="links">
+    <a href="https://t.me/GnakrySupport">Espace d'échange</a>
+    <a href="https://t.me/GnakryPay">GnakryPay</a>
+    <a href="https://t.me/GnakrySMS">GNAKRYSMS</a>
+    <a href="https://t.me/GnakryCard">GNAKRYCARD</a>
+    <a href="https://t.me/GnakryTalent">GNAKRYTALENT</a>
+    <a href="https://t.me/WatsShop">WatsShop</a>
+    <a href="https://t.me/GnakryDev">GNAKRY DEV</a>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <span>© GNAKRY GROUP · <a href="https://gnakry.africa">gnakry.africa</a></span>
+  <span>Contact : <a href="mailto:contact@gnakrypay.com">contact@gnakrypay.com</a></span>
+</div></footer>
+</body>
+</html>
