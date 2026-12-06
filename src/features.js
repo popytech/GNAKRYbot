@@ -18,7 +18,11 @@ export async function openTicket(bot, ctx, question, reason) {
   const link = c.type !== "private" && c.username ? `https://t.me/${c.username}/${ctx.msg.message_thread_id ? ctx.msg.message_thread_id + "/" : ""}${ctx.msg.message_id}` : "";
   const text = `📨 Demande n°${id} à traiter\nDe : ${who(ctx.from)}${c.type === "private" ? " (message privé)" : ` dans ${c.title || "le groupe"}`}\nMotif : ${reason || "question sans réponse certaine"}\nMessage : ${question.slice(0, 500)}${link ? "\nLien : " + link : ""}\n\nRépondez directement au message du client dans le groupe : la demande sera marquée comme traitée.`;
   const kb = new InlineKeyboard().text("🙋 Je prends", `tkt:take:${id}`).text("✅ Résolu", `tkt:done:${id}`);
-  await bot.api.sendMessage(chat, text, { reply_markup: kb }).catch((e) => console.error("Ticket non transmis :", e?.name || "erreur"));
+  try { await bot.api.sendMessage(chat, text, { reply_markup: kb }); }
+  catch (error) {
+    console.error("Ticket non transmis :", error?.name || "erreur");
+    return null;
+  }
   await inc("demandes transmises à l'équipe");
   return id;
 }

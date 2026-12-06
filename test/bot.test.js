@@ -116,7 +116,7 @@ test("transmet une question de paiement à l'équipe", async () => {
     [{ type: "text", text: "L'équipe va vérifier votre paiement et vous répondre ici." }]
   );
   await bot.handleUpdate(messageUpdate(1007, "Pourquoi mon paiement n'apparaît-il pas ?"));
-  assert.ok(sentMessages.some(m => m.payload.text.includes("À traiter par l'équipe")));
+  assert.ok(sentMessages.some(m => m.payload.text.includes("Demande n°") && m.payload.text.includes("Question sur un paiement")));
   assert.ok(sentMessages.some(m => m.payload.text.includes("va vérifier votre paiement")));
 });
 
