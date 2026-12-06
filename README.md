@@ -1,0 +1,16 @@
+# GNAKRY ModBot
+
+Bot de modération des espaces d'échange GNAKRY (groupe + sujets).
+
+## Ce qu'il fait
+- Supprime les liens hors domaines autorisés (`ALLOWED_DOMAINS`), les transferts depuis d'autres canaux, le spam (mots-clés), le flood, les messages tout en majuscules.
+- Interdit les liens aux nouveaux membres pendant 24 h.
+- Supprime et signale tout numéro de carte (Luhn), clé API, mot de passe ou code OTP posté.
+- Avertissements : 3 = silence 24 h, 5 = bannissement. Journal dans `LOG_CHAT_ID`.
+- Les administrateurs ne sont jamais modérés. Commandes admin (en réponse à un message) : /warn /mute [h] /unmute /ban /unban /resetwarns. Tous : /regles.
+
+## Mise en route
+1. @BotFather → /newbot → récupérer le token (secret).
+2. @BotFather → /setprivacy → Disable (pour lire tous les messages du groupe).
+3. Ajouter le bot au groupe comme administrateur : supprimer des messages, restreindre/bannir des membres.
+4. `cp .env.example .env`, renseigner BOT_TOKEN, puis `npm install && npm start` (polling), ou déployer sur Vercel (webhook `/api/webhook`, variables BOT_TOKEN et WEBHOOK_SECRET, puis `setWebhook` avec `secret_token`).
