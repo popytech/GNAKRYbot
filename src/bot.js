@@ -36,7 +36,8 @@ const hasCardNumber = (t) => {
 const hasSecret = (t) =>
   /\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{10,}/.test(t) ||
   /\bAKIA[0-9A-Z]{16}\b/.test(t) ||
-  /\b\d{5,6}\b.{0,20}(code|otp)|(code|otp).{0,20}\b\d{4,6}\b/i.test(t) ||
+  /\b(otp|pin|code\s+(re[cç]u|sms|de\s+(v[ée]rification|confirmation|s[ée]curit[ée])|secret))\b\D{0,25}\d{4,8}\b/i.test(t) ||
+  /\b\d{4,8}\b\D{0,15}\b(est\s+)?(mon|le)\s+(otp|code\s+(re[cç]u|sms|de\s+v[ée]rification))/i.test(t) ||
   /(mot de passe|password|mdp)\s*[:=]/i.test(t);
 
 function extractLinks(msg) {
@@ -84,6 +85,16 @@ async function punish(ctx, reason) {
   if (notice) setTimeout(() => bot.api.deleteMessage(ctx.chat.id, notice.message_id).catch(() => {}), 15000);
   await log(`🛡️ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : ${reason}\nAction : ${action}`);
 }
+
+// Les réponses du bot restent dans le sujet (topic) où la question a été posée.
+bot.use(async (ctx, next) => {
+  const tid = ctx.msg?.message_thread_id;
+  if (tid && ctx.msg?.is_topic_message) {
+    const r = ctx.reply.bind(ctx);
+    ctx.reply = (t, o = {}) => r(t, { message_thread_id: tid, ...o });
+  }
+  await next();
+});
 
 // Supprime les messages de service (arrivées/départs) pour garder les sujets propres, et suit les nouveaux membres.
 bot.on("message:new_chat_members", async (ctx) => {
