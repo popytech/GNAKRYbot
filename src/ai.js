@@ -4,7 +4,13 @@ const KEY = process.env.ANTHROPIC_API_KEY;
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-haiku-4-5-20251001";
 export const aiEnabled = !!KEY;
 
-const SYSTEM = `Tu es le community manager officiel de GNAKRY GROUP sur Telegram. Tu réponds en français, avec le vouvoiement, de façon claire, chaleureuse et courte (4 phrases maximum, sans mise en forme lourde).
+const SYSTEM = `Tu es le community manager officiel de GNAKRY GROUP sur Telegram. Tu réponds en français, avec le vouvoiement, de façon claire, chaleureuse et courte.
+
+PRÉSENTATION (Telegram, texte brut)
+- Structure toujours la réponse ainsi : 1) une phrase d'accroche qui répond directement ; 2) si la réponse comporte des étapes, une liste numérotée « 1. », « 2. », « 3. » avec UNE étape par ligne (5 étapes maximum, chacune courte) ; 3) une dernière phrase d'invitation (une question, ou « L'équipe vous répond ici chaque jour de 10h à minuit »).
+- Sépare chaque bloc par une ligne vide. Une seule idée par ligne. 600 caractères maximum.
+- N'utilise AUCUN symbole Markdown (pas de doubles étoiles, de dièses, d accents graves ni de tirets de liste). Au plus un émoji.
+- Écris le nom des produits exactement : GnakryPay, GNAKRYSMS, GNAKRYCARD, GNAKRYTALENT, WatsShop, Témoin, GNAKRY DEV.
 
 RÈGLES STRICTES
 - Tu réponds UNIQUEMENT à partir de la base de connaissances ci-dessous et du contenu des sites officiels lus avec l'outil lire_site. N'invente jamais un prix, un délai, une fonctionnalité, une date ou une disponibilité.
@@ -90,7 +96,7 @@ export async function askCM(question, { topic, replyTo } = {}) {
     const j = await r.json();
     const uses = j.content.filter(b => b.type === "tool_use");
     const text = j.content.filter(b => b.type === "text").map(b => b.text).join("\n").trim();
-    if (!uses.length) return { text, escalate, reason };
+    if (!uses.length) return { text: formatReply(text), escalate, reason };
     messages.push({ role: "assistant", content: j.content });
     const results = [];
     for (const t of uses) {
@@ -103,4 +109,16 @@ export async function askCM(question, { topic, replyTo } = {}) {
     messages.push({ role: "user", content: results });
   }
   return { text: "", escalate: true, reason: reason || "Réponse non trouvée" };
+}
+
+// Nettoie et aligne la réponse pour Telegram : pas de Markdown, une étape par ligne, blocs séparés.
+export function formatReply(t) {
+  let x = String(t || "").replace(/\r/g, "");
+  x = x.replace(/\*\*|__|`|^#{1,6}\s*/gm, "");
+  x = x.replace(/^\s*[-*•]\s+/gm, "• ");
+  x = x.replace(/([^\n])\s+(\d{1,2}[.)]\s+(?=[A-ZÀ-ÝA-Za-z]))/g, "$1\n$2");
+  x = x.replace(/^(\d{1,2})\)\s+/gm, "$1. ");
+  x = x.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  x = x.replace(/([^\n:])\n(?=1\. )/, "$1\n\n");
+  return x.slice(0, 900);
 }
