@@ -12,12 +12,21 @@ export function formatPost(text, { title } = {}) {
   const blocks = t.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
   const out = [];
   blocks.forEach((b, i) => {
+    if (i === 0 && blocks.length > 1 && b.length <= 140 && !/^\d{1,2}[.)]\s+/.test(b)) {
+      out.push(`<b>${esc(b)}</b>`);
+      return;
+    }
+    if (i === 0 && !/^\d{1,2}[.)]\s+/.test(b)) {
+      const opening = b.match(/^([\s\S]{15,120}?[.!?])\s+([\s\S]+)$/);
+      if (opening) {
+        out.push(`<b>${esc(opening[1].trim())}</b>`);
+        b = opening[2].trim();
+      }
+    }
     const lines = b.split("\n").map((l) => l.trim()).filter(Boolean);
     const isSteps = lines.length > 1 && lines.every((l) => /^\d{1,2}[.)]\s+/.test(l));
     if (isSteps) {
       out.push(lines.map((l) => { const m = l.match(/^(\d{1,2})[.)]\s+(.*)$/); const n = Number(m[1]); return `${NUM[n - 1] || n + "."} ${esc(m[2])}`; }).join("\n"));
-    } else if (i === 0 && blocks.length > 1 && b.length <= 140) {
-      out.push(`<b>${esc(b)}</b>`);
     } else if (/^\d{1,2}[.)]\s+/.test(b) && lines.length === 1) {
       out.push(esc(b));
     } else {
