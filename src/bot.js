@@ -322,7 +322,13 @@ bot.command("unmute", async (ctx) => {
 bot.command("ban", async (ctx) => {
   if (!(await isAdmin(ctx))) return;
   const t = target(ctx); if (!t) return ctx.reply("Répondez au message du membre avec /ban.");
-  await ctx.banChatMember(t.id); await ctx.reply(`${mention(t)} est banni.`);
+  if (t.id === bot.botInfo?.id) return ctx.reply("Je ne peux pas me bannir moi-même.");
+  try { await ctx.banChatMember(t.id); }
+  catch (error) {
+    console.error("Bannissement manuel impossible :", error?.name || "erreur inconnue");
+    return ctx.reply("Je n'ai pas pu bannir ce membre. Vérifiez mes droits dans le groupe.");
+  }
+  await ctx.reply(`${mention(t)} est banni.`);
 });
 bot.command("unban", async (ctx) => {
   if (!(await isAdmin(ctx))) return;

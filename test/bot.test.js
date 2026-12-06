@@ -186,6 +186,20 @@ test("/regles répond dans un groupe", async () => {
   assert.ok(sentMessages.some(m => m.payload.text.includes("Règles de l'espace GNAKRY")));
 });
 
+test("/ban ne peut pas cibler le compte du bot", async () => {
+  membershipStatus = "administrator";
+  const update = messageUpdate(1016, "/ban", {
+    entities: [{ offset: 0, length: 4, type: "bot_command" }]
+  });
+  update.message.reply_to_message = {
+    message_id: 900,
+    from: { id: bot.botInfo.id, is_bot: true, first_name: "GNAKRY ModBot" }
+  };
+  await bot.handleUpdate(update);
+  assert.ok(!telegramCalls.some(c => c.method === "banChatMember"));
+  assert.ok(sentMessages.some(m => m.payload.text === "Je ne peux pas me bannir moi-même."));
+});
+
 test("ne modère pas un administrateur et ne traite qu'une fois un update_id", async () => {
   membershipStatus = "administrator";
   await bot.handleUpdate(messageUpdate(1012, "Lien à vérifier https://example.com"));
