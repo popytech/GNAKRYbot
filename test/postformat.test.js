@@ -6,8 +6,19 @@ test("bolds the opening sentence when it shares a paragraph with the body", () =
   const formatted = formatPost(
     "Vous cherchez à simplifier votre expérience numérique ? 🔐 Avec GNAKRY GROUP, créez un seul compte et accédez à nos solutions. Elles sont conçues pour vous aider."
   );
-  assert.ok(formatted.startsWith("<b>Vous cherchez à simplifier votre expérience numérique ?</b>\n\n"));
+  assert.ok(formatted.startsWith("<b>Vous cherchez à simplifier votre expérience numérique ?</b>\n\n──────────\n\n"));
   assert.ok(formatted.includes("🔐 Avec GNAKRY GROUP"));
+});
+
+test("adds a visible title separator and splits long body text into short paragraphs", () => {
+  const formatted = formatPost(
+    "Vous souhaitez vendre en ligne sans complexité ?\n\n🛍️ WatsShop vous permet de créer votre boutique et de vendre directement via WhatsApp et Mobile Money. Une solution pensée pour les commerçants qui veulent atteindre leurs clients où ils se trouvent. Gérez votre inventaire et recevez vos paiements. Découvrez les possibilités sur https://t.me/GnakrySupport"
+  );
+  assert.ok(formatted.startsWith("<b>Vous souhaitez vendre en ligne sans complexité ?</b>\n\n──────────\n\n"));
+  assert.ok(formatted.includes("Mobile Money.\n\nUne solution pensée"));
+  assert.ok(formatted.includes("où ils se trouvent.\n\nGérez votre inventaire"));
+  assert.ok(!formatted.includes("Mobile Money. Une solution"));
+  assert.ok(!formatted.includes("https://t.me/GnakrySupport"));
 });
 
 test("formats numbered steps and provides a no-preview support button", () => {

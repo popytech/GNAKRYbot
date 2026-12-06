@@ -145,6 +145,7 @@ RÈGLES IMPÉRATIVES :
 - Si les sources ne permettent pas un tutoriel ou une affirmation fiable, formulez une question ouverte sans fait produit.
 - Ne demandez jamais mot de passe, clé API, code SMS ou numéro de carte.
 - La publication textuelle fait entre 400 et 900 caractères, contient au plus 3 emojis, et se termine exactement par https://t.me/GnakrySupport.
+- Commencez par une accroche courte, seule dans son paragraphe. Découpez ensuite le texte en paragraphes aérés de 1 ou 2 phrases, sans bloc compact.
 - Un tutoriel contient de 4 à 6 étapes numérotées. Un sondage a une question courte et 3 ou 4 choix.
 - Ne reprenez aucun sujet ni début de formule parmi les 30 publications récentes indiquées.
 Répondez uniquement avec un objet JSON : {"topic":"sujet court","text":"publication","poll":{"question":"question","options":["choix 1","choix 2","choix 3"]}}. Pour une publication sans sondage, utilisez "poll":null.`;
