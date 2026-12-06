@@ -14,3 +14,6 @@ Bot de modération des espaces d'échange GNAKRY (groupe + sujets).
 2. @BotFather → /setprivacy → Disable (pour lire tous les messages du groupe).
 3. Ajouter le bot au groupe comme administrateur : supprimer des messages, restreindre/bannir des membres.
 4. `cp .env.example .env`, renseigner BOT_TOKEN, puis `npm install && npm start` (polling), ou déployer sur Vercel (webhook `/api/webhook`, variables BOT_TOKEN et WEBHOOK_SECRET, puis `setWebhook` avec `secret_token`).
+
+## Stockage durable (recommandé sur Vercel)
+Les tables `modbot.warns`, `modbot.members` et `modbot.flood` existent dans Supabase. Renseignez `DATABASE_URL` (Supabase → Connect → Transaction pooler) pour que sanctions, arrivées et anti-flood survivent entre deux appels. Sans cette variable, le bot garde ces données en mémoire (peu fiable sur Vercel).

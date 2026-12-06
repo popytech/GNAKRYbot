@@ -1,4 +1,5 @@
 import { Bot } from "grammy";
+import { addWarn, resetWarns, markJoined, hoursSinceJoin, bumpFlood, clearFlood } from "./store.js";
 
 const env = process.env;
 export const bot = new Bot(env.BOT_TOKEN || "missing");
@@ -10,10 +11,6 @@ const BAN_AT = Number(env.WARN_BAN_AT || 5);
 const MUTE_H = Number(env.MUTE_HOURS || 24);
 const LOG = env.LOG_CHAT_ID || "";
 
-// Mémoire en RAM (suffisant pour démarrer). Pour la production, remplacer par Supabase/Redis.
-const warns = new Map();      // `${chat}:${user}` -> n
-const joined = new Map();     // `${chat}:${user}` -> timestamp
-const flood = new Map();      // `${chat}:${user}` -> [timestamps]
 
 const SPAM_WORDS = [
   /gagnez?\s+\d+/i, /investissez?\s+et\s+gagnez/i, /doubl(er|ez)\s+votre\s+(argent|capital)/i,
@@ -71,9 +68,7 @@ const mention = (u) => u.username ? `@${u.username}` : u.first_name;
 async function log(text) { if (LOG) try { await bot.api.sendMessage(LOG, text); } catch {} }
 
 async function punish(ctx, reason) {
-  const key = `${ctx.chat.id}:${ctx.from.id}`;
-  const n = (warns.get(key) || 0) + 1;
-  warns.set(key, n);
+  const n = await addWarn(ctx.chat.id, ctx.from.id);
   try { await ctx.deleteMessage(); } catch {}
   let action = `avertissement ${n}/${MUTE_AT}`;
   if (n >= BAN_AT) {
@@ -91,13 +86,13 @@ async function punish(ctx, reason) {
 
 // Supprime les messages de service (arrivées/départs) pour garder les sujets propres, et suit les nouveaux membres.
 bot.on("message:new_chat_members", async (ctx) => {
-  for (const u of ctx.msg.new_chat_members) joined.set(`${ctx.chat.id}:${u.id}`, Date.now());
+  for (const u of ctx.msg.new_chat_members) await markJoined(ctx.chat.id, u.id);
   try { await ctx.deleteMessage(); } catch {}
 });
 bot.on("message:left_chat_member", async (ctx) => { try { await ctx.deleteMessage(); } catch {} });
-bot.on("chat_member", (ctx) => {
+bot.on("chat_member", async (ctx) => {
   const u = ctx.chatMember.new_chat_member;
-  if (u.status === "member") joined.set(`${ctx.chat.id}:${u.user.id}`, Date.now());
+  if (u.status === "member") await markJoined(ctx.chat.id, u.user.id);
 });
 
 // Commandes d'administration
@@ -105,8 +100,8 @@ const target = (ctx) => ctx.msg.reply_to_message?.from;
 bot.command("warn", async (ctx) => {
   if (!(await isAdmin(ctx))) return;
   const t = target(ctx); if (!t) return ctx.reply("Répondez au message du membre avec /warn.");
-  const key = `${ctx.chat.id}:${t.id}`; warns.set(key, (warns.get(key) || 0) + 1);
-  await ctx.reply(`${mention(t)} : avertissement ${warns.get(key)}/${MUTE_AT}.`);
+  const n = await addWarn(ctx.chat.id, t.id);
+  await ctx.reply(`${mention(t)} : avertissement ${n}/${MUTE_AT}.`);
 });
 bot.command("mute", async (ctx) => {
   if (!(await isAdmin(ctx))) return;
@@ -119,7 +114,7 @@ bot.command("unmute", async (ctx) => {
   if (!(await isAdmin(ctx))) return;
   const t = target(ctx); if (!t) return;
   await ctx.restrictChatMember(t.id, { can_send_messages: true, can_send_other_messages: true, can_add_web_page_previews: true, can_send_polls: true });
-  warns.delete(`${ctx.chat.id}:${t.id}`);
+  await resetWarns(ctx.chat.id, t.id);
   await ctx.reply(`${mention(t)} peut de nouveau écrire.`);
 });
 bot.command("ban", async (ctx) => {
@@ -135,7 +130,7 @@ bot.command("unban", async (ctx) => {
 bot.command("resetwarns", async (ctx) => {
   if (!(await isAdmin(ctx))) return;
   const t = target(ctx); if (!t) return;
-  warns.delete(`${ctx.chat.id}:${t.id}`); await ctx.reply(`Avertissements de ${mention(t)} remis à zéro.`);
+  await resetWarns(ctx.chat.id, t.id); await ctx.reply(`Avertissements de ${mention(t)} remis à zéro.`);
 });
 bot.command("regles", (ctx) => ctx.reply(
   "Règles de l'espace GNAKRY :\n1. Postez dans le sujet de votre produit.\n2. Ne partagez jamais mot de passe, clé API, code reçu par SMS ou numéro de carte.\n3. Pas de publicité, ni de liens non sollicités.\n4. Restez courtois.\nL'équipe répond chaque jour de 10h à minuit."
@@ -150,8 +145,6 @@ bot.on(["message", "edited_message"], async (ctx) => {
   if (ctx.from.is_bot || (await isAdmin(ctx))) return;
 
   const text = msg.text || msg.caption || "";
-  const key = `${ctx.chat.id}:${ctx.from.id}`;
-
   // 1. Données sensibles : suppression + alerte de sécurité
   if (hasCardNumber(text) || hasSecret(text)) {
     try { await ctx.deleteMessage(); } catch {}
@@ -168,9 +161,9 @@ bot.on(["message", "edited_message"], async (ctx) => {
   const links = extractLinks(msg);
   if (links.length) {
     const bad = links.filter(l => !allowedLink(l));
-    const age = (Date.now() - (joined.get(key) || 0)) / 3600000;
     if (bad.length) return punish(ctx, "lien non autorisé");
-    if (joined.has(key) && age < NEW_H) return punish(ctx, `liens interdits pendant ${NEW_H} h après l'arrivée`);
+    const age = await hoursSinceJoin(ctx.chat.id, ctx.from.id);
+    if (age !== null && age < NEW_H) return punish(ctx, `liens interdits pendant ${NEW_H} h après l'arrivée`);
   }
 
   // 4. Spam par mots-clés
@@ -181,9 +174,7 @@ bot.on(["message", "edited_message"], async (ctx) => {
   if (letters.length > 25 && letters.replace(/[^A-ZÀ-Ý]/g, "").length / letters.length > 0.8) return punish(ctx, "trop de majuscules");
 
   // 6. Flood : plus de 6 messages en 10 s
-  const now = Date.now();
-  const arr = (flood.get(key) || []).filter(t => now - t < 10000); arr.push(now); flood.set(key, arr);
-  if (arr.length > 6) { flood.set(key, []); return punish(ctx, "envoi trop rapide (flood)"); }
+  if ((await bumpFlood(ctx.chat.id, ctx.from.id)) > 6) { await clearFlood(ctx.chat.id, ctx.from.id); return punish(ctx, "envoi trop rapide (flood)"); }
 });
 
 bot.catch((e) => console.error("Erreur bot :", e.error?.message || e));
