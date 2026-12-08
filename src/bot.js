@@ -14,6 +14,7 @@ const NEW_H = Number(env.NEW_MEMBER_NO_LINK_HOURS || 24);
 const MUTE_AT = Number(env.WARN_MUTE_AT || 3);
 const BAN_AT = Number(env.WARN_BAN_AT || 5);
 const MUTE_H = Number(env.MUTE_HOURS || 24);
+const BAN_ON_LINK = String(env.BAN_ON_LINK ?? "true").trim().toLowerCase() === "true";
 
 
 const SPAM_WORDS = [
@@ -129,6 +130,34 @@ async function punish(ctx, reason) {
   const notice = await ctx.reply(`${mention(ctx.from)}, message supprimé : ${reason} (${action}).`, { message_thread_id: ctx.msg?.message_thread_id }).catch(() => null);
   if (notice) scheduleCleanup(() => bot.api.deleteMessage(ctx.chat.id, notice.message_id).catch(() => {}), 15000);
   await log(`🛡️ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : ${reason}\nAction : ${action}`);
+}
+
+async function banForUnauthorizedLink(ctx) {
+  try { await ctx.deleteMessage(); }
+  catch (error) { console.error("Suppression du lien non autorisé impossible :", error?.name || "erreur inconnue"); }
+
+  try {
+    await ctx.banChatMember(ctx.from.id);
+  } catch (error) {
+    console.error("Bannissement immédiat pour lien impossible :", error?.name || "erreur inconnue");
+    await inc("supprimé : lien non autorisé");
+    await teamNotify(ctx, ctx.msg.text || ctx.msg.caption || "", "Bannissement immédiat pour lien impossible");
+    const notice = await ctx.reply(`${mention(ctx.from)}, le lien non autorisé a été supprimé, mais je n'ai pas pu vous bannir. L'équipe a été alertée.`, { message_thread_id: ctx.msg?.message_thread_id }).catch((replyError) => {
+      console.error("Notification d'échec de bannissement impossible :", replyError?.name || "erreur inconnue");
+      return null;
+    });
+    if (notice) scheduleCleanup(() => bot.api.deleteMessage(ctx.chat.id, notice.message_id).catch(() => {}), 15000);
+    await log(`⚠️ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : lien non autorisé\nAction : lien supprimé, bannissement impossible`);
+    return;
+  }
+
+  await inc("banni : lien non autorisé");
+  const notice = await ctx.reply(`${mention(ctx.from)} a été banni définitivement pour l'envoi d'un lien non autorisé.`, { message_thread_id: ctx.msg?.message_thread_id }).catch((error) => {
+    console.error("Notification du bannissement impossible :", error?.name || "erreur inconnue");
+    return null;
+  });
+  if (notice) scheduleCleanup(() => bot.api.deleteMessage(ctx.chat.id, notice.message_id).catch(() => {}), 15000);
+  await log(`⛔ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : lien non autorisé\nAction : banni définitivement`);
 }
 
 // Les réponses du bot restent dans le sujet (topic) où la question a été posée.
@@ -356,7 +385,7 @@ bot.command("banwords", async (ctx) => {
   const l = await listBanwords(); await ctx.reply(l.length ? "Mots interdits : " + l.join(", ") : "Aucun mot interdit personnalisé.");
 });
 bot.command("regles", (ctx) => ctx.reply(
-  "Règles de l'espace GNAKRY :\n1. Postez dans le sujet de votre produit.\n2. Ne partagez jamais mot de passe, clé API, code reçu par SMS ou numéro de carte.\n3. Pas de publicité, ni de liens non sollicités.\n4. Restez courtois.\nL'équipe répond chaque jour de 10h à minuit."
+  "Règles de l'espace GNAKRY :\n1. Postez dans le sujet de votre produit.\n2. Ne partagez jamais mot de passe, clé API, code reçu par SMS ou numéro de carte.\n3. Pas de publicité ni de liens non autorisés ; leur envoi entraîne un bannissement définitif.\n4. Restez courtois.\nL'équipe répond chaque jour de 10h à minuit."
 ));
 bot.command("start", (ctx) => ctx.chat.type === "private" ? ctx.reply("Bonjour, je suis l'assistant GNAKRY. Posez-moi votre question sur GnakryPay, GNAKRYSMS, GNAKRYCARD, GNAKRYTALENT, WatsShop, Témoin ou GNAKRY DEV. L'équipe répond aussi chaque jour de 10h à minuit sur t.me/GnakrySupport.") : null);
 
@@ -438,7 +467,9 @@ bot.on(["message", "edited_message"], async (ctx) => {
   const links = extractLinks(msg);
   if (links.length) {
     const bad = links.filter(l => !allowedLink(l));
-    if (bad.length) return punish(ctx, "lien non autorisé");
+    if (bad.length) return BAN_ON_LINK
+      ? banForUnauthorizedLink(ctx)
+      : punish(ctx, "lien non autorisé");
     const age = await hoursSinceJoin(ctx.chat.id, ctx.from.id);
     if (age !== null && age < NEW_H) return punish(ctx, `liens interdits pendant ${NEW_H} h après l'arrivée`);
   }

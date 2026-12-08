@@ -5,6 +5,7 @@ process.env.BOT_TOKEN = "123456:test-token";
 process.env.ANTHROPIC_API_KEY = "test-key-not-a-secret";
 process.env.DATABASE_URL = "";
 process.env.LOG_CHAT_ID = "-100999000";
+process.env.BAN_ON_LINK = "true";
 
 const telegramCalls = [];
 const sentMessages = [];
@@ -83,10 +84,14 @@ function messageUpdate(updateId, text, { userId = updateId + 100, chatId = -1001
 test("supprime un lien externe et conserve un domaine GNAKRY autorisé", async () => {
   await bot.handleUpdate(messageUpdate(1001, "Consultez https://example.com/a"));
   assert.ok(telegramCalls.some(c => c.method === "deleteMessage" && c.payload.message_id === 1001));
+  const ban = telegramCalls.find(c => c.method === "banChatMember" && c.payload.user_id === 1101);
+  assert.ok(ban, "l'auteur du lien interdit doit être banni");
+  assert.equal(ban.payload.until_date, undefined, "aucune date de fin ne rend le bannissement permanent");
 
   telegramCalls.length = 0;
   await bot.handleUpdate(messageUpdate(1002, "Consultez https://gnakry.africa"));
   assert.ok(!telegramCalls.some(c => c.method === "deleteMessage"));
+  assert.ok(!telegramCalls.some(c => c.method === "banChatMember"));
 });
 
 test("rejette un faux domaine qui ajoute un suffixe hostile", async () => {
