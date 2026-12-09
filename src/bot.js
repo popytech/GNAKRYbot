@@ -15,13 +15,18 @@ const MUTE_AT = Number(env.WARN_MUTE_AT || 3);
 const BAN_AT = Number(env.WARN_BAN_AT || 5);
 const MUTE_H = Number(env.MUTE_HOURS || 24);
 const BAN_ON_LINK = String(env.BAN_ON_LINK ?? "true").trim().toLowerCase() === "true";
+const BAN_ON_SPAM = String(env.BAN_ON_SPAM ?? "true").trim().toLowerCase() === "true";
 
 
 const SPAM_WORDS = [
   /gagnez?\s+\d+/i, /investissez?\s+et\s+gagnez/i, /doubl(er|ez)\s+votre\s+(argent|capital)/i,
   /crypto\s*(giveaway|airdrop)/i, /forex\s+(signal|trading)/i, /\bcasino\b/i, /\bpari(s)?\s+sportifs?\b/i,
   /\bbet(ting)?\b.*\bbonus\b/i, /whatsapp\s*:?\s*\+?\d{8,}/i, /contactez[- ]moi\s+(en\s+)?priv[ée]/i,
-  /\b(18\+|xxx|porn)\b/i, /\bclick\s+here\b/i, /pr[eê]t\s+(rapide|sans\s+garantie)/i
+  /\b(18\+|xxx|porn)\b/i, /\bclick\s+here\b/i, /pr[eê]t\s+(rapide|sans\s+garantie)/i,
+  /\b(?:argent|revenu|profit|rendement)\s+(?:facile|rapide|garanti)\b/i,
+  /\b(?:investissement|placement)\s+sans\s+risque\b/i,
+  /\b(?:offre|cadeau)\s+(?:exclusi(?:ve|f)|gratuit(?:e)?)\b.{0,80}\b(?:cliquez|inscrivez-vous|contactez)\b/i,
+  /\b(?:récupér(?:er|ation)|débloqu(?:er|age))\s+(?:votre\s+)?(?:compte|argent|fonds)\b.{0,80}\b(?:frais|paiement|avance)\b/i
 ];
 
 const luhn = (digits) => {
@@ -132,32 +137,32 @@ async function punish(ctx, reason) {
   await log(`🛡️ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : ${reason}\nAction : ${action}`);
 }
 
-async function banForUnauthorizedLink(ctx) {
+async function banForModeration(ctx, reason) {
   try { await ctx.deleteMessage(); }
-  catch (error) { console.error("Suppression du lien non autorisé impossible :", error?.name || "erreur inconnue"); }
+  catch (error) { console.error("Suppression du message à modérer impossible :", error?.name || "erreur inconnue"); }
 
   try {
     await ctx.banChatMember(ctx.from.id);
   } catch (error) {
-    console.error("Bannissement immédiat pour lien impossible :", error?.name || "erreur inconnue");
-    await inc("supprimé : lien non autorisé");
-    await teamNotify(ctx, ctx.msg.text || ctx.msg.caption || "", "Bannissement immédiat pour lien impossible");
-    const notice = await ctx.reply(`${mention(ctx.from)}, le lien non autorisé a été supprimé, mais je n'ai pas pu vous bannir. L'équipe a été alertée.`, { message_thread_id: ctx.msg?.message_thread_id }).catch((replyError) => {
+    console.error("Bannissement immédiat impossible :", error?.message || error?.name || "erreur inconnue");
+    await inc(`supprimé : ${reason}`);
+    await teamNotify(ctx, ctx.msg.text || ctx.msg.caption || "", `Bannissement impossible (${reason}) : vérifiez que le bot est administrateur et a le droit de bannir des membres`);
+    const notice = await ctx.reply(`${mention(ctx.from)}, le message a été supprimé, mais je n'ai pas pu vous bannir. L'équipe a été alertée ; le bot doit être administrateur avec le droit de bannir des membres.`, { message_thread_id: ctx.msg?.message_thread_id }).catch((replyError) => {
       console.error("Notification d'échec de bannissement impossible :", replyError?.name || "erreur inconnue");
       return null;
     });
     if (notice) scheduleCleanup(() => bot.api.deleteMessage(ctx.chat.id, notice.message_id).catch(() => {}), 15000);
-    await log(`⚠️ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : lien non autorisé\nAction : lien supprimé, bannissement impossible`);
+    await log(`⚠️ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : ${reason}\nAction : message supprimé, bannissement impossible — vérifier les droits d'administration du bot`);
     return;
   }
 
-  await inc("banni : lien non autorisé");
-  const notice = await ctx.reply(`${mention(ctx.from)} a été banni définitivement pour l'envoi d'un lien non autorisé.`, { message_thread_id: ctx.msg?.message_thread_id }).catch((error) => {
+  await inc(`banni : ${reason}`);
+  const notice = await ctx.reply(`${mention(ctx.from)} a été banni définitivement : ${reason}.`, { message_thread_id: ctx.msg?.message_thread_id }).catch((error) => {
     console.error("Notification du bannissement impossible :", error?.name || "erreur inconnue");
     return null;
   });
   if (notice) scheduleCleanup(() => bot.api.deleteMessage(ctx.chat.id, notice.message_id).catch(() => {}), 15000);
-  await log(`⛔ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : lien non autorisé\nAction : banni définitivement`);
+  await log(`⛔ ${ctx.chat.title}\nMembre : ${mention(ctx.from)} (${ctx.from.id})\nMotif : ${reason}\nAction : banni définitivement`);
 }
 
 // Les réponses du bot restent dans le sujet (topic) où la question a été posée.
@@ -359,6 +364,26 @@ bot.command("ban", async (ctx) => {
   }
   await ctx.reply(`${mention(t)} est banni.`);
 });
+bot.command("modstatus", async (ctx) => {
+  if (!(await isAdmin(ctx))) return;
+  try {
+    const me = await ctx.api.getMe();
+    const member = await ctx.api.getChatMember(ctx.chat.id, me.id);
+    const canBan = member.status === "creator" || (member.status === "administrator" && member.can_restrict_members === true);
+    const canDelete = member.status === "creator" || (member.status === "administrator" && member.can_delete_messages === true);
+    await ctx.reply(
+      `État de modération du bot :\n` +
+      `Administrateur : ${member.status === "creator" || member.status === "administrator" ? "oui" : "non"}\n` +
+      `Droit de bannir : ${canBan ? "oui" : "NON — à activer"}\n` +
+      `Droit de supprimer les messages : ${canDelete ? "oui" : "NON — à activer"}\n` +
+      `Bannissement immédiat liens non autorisés : ${BAN_ON_LINK ? "activé" : "désactivé"}\n` +
+      `Bannissement immédiat spam/fraude détectés : ${BAN_ON_SPAM ? "activé" : "désactivé"}`
+    );
+  } catch (error) {
+    console.error("Diagnostic des droits de modération impossible :", error?.message || error?.name || "erreur inconnue");
+    await ctx.reply("Je n'ai pas pu vérifier mes droits Telegram. Vérifiez que le bot est dans ce groupe et administrateur.");
+  }
+});
 bot.command("unban", async (ctx) => {
   if (!(await isAdmin(ctx))) return;
   const t = target(ctx); if (!t) return;
@@ -468,14 +493,16 @@ bot.on(["message", "edited_message"], async (ctx) => {
   if (links.length) {
     const bad = links.filter(l => !allowedLink(l));
     if (bad.length) return BAN_ON_LINK
-      ? banForUnauthorizedLink(ctx)
+      ? banForModeration(ctx, "envoi d'un lien non autorisé")
       : punish(ctx, "lien non autorisé");
     const age = await hoursSinceJoin(ctx.chat.id, ctx.from.id);
     if (age !== null && age < NEW_H) return punish(ctx, `liens interdits pendant ${NEW_H} h après l'arrivée`);
   }
 
   // 4. Spam par mots-clés
-  if (SPAM_WORDS.some(r => r.test(text))) return punish(ctx, "message promotionnel / indésirable");
+  if (SPAM_WORDS.some(r => r.test(text))) return BAN_ON_SPAM
+    ? banForModeration(ctx, "message frauduleux ou spam")
+    : punish(ctx, "message promotionnel / indésirable");
 
   // 4b. Mots interdits (liste modifiable avec /banword)
   const low = text.toLowerCase();

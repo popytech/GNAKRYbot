@@ -6,6 +6,7 @@ process.env.ANTHROPIC_API_KEY = "test-key-not-a-secret";
 process.env.DATABASE_URL = "";
 process.env.LOG_CHAT_ID = "-100999000";
 process.env.BAN_ON_LINK = "true";
+process.env.BAN_ON_SPAM = "true";
 
 const telegramCalls = [];
 const sentMessages = [];
@@ -22,8 +23,15 @@ bot.botInfo = { id: 900000, is_bot: true, first_name: "GNAKRY ModBot", username:
 bot.api.config.use(async (_previous, method, payload) => {
   telegramCalls.push({ method, payload });
   let result = true;
-  if (method === "getChatMember") {
-    result = { status: membershipStatus, user: { id: payload.user_id, is_bot: false, first_name: "Membre" } };
+  if (method === "getMe") {
+    result = { id: bot.botInfo.id, is_bot: true, first_name: "GNAKRY ModBot", username: "GnakryModBot" };
+  } else if (method === "getChatMember") {
+    result = {
+      status: membershipStatus,
+      can_restrict_members: payload.user_id === bot.botInfo?.id,
+      can_delete_messages: payload.user_id === bot.botInfo?.id,
+      user: { id: payload.user_id, is_bot: payload.user_id === bot.botInfo?.id, first_name: "Membre" }
+    };
   } else if (method === "getChat") {
     result = { id: payload.chat_id, type: "supergroup", permissions: { can_send_messages: true } };
   } else if (method === "sendMessage") {
@@ -97,6 +105,17 @@ test("supprime un lien externe et conserve un domaine GNAKRY autorisé", async (
 test("rejette un faux domaine qui ajoute un suffixe hostile", async () => {
   await bot.handleUpdate(messageUpdate(1003, "Consultez https://gnakry.africa.evil.com"));
   assert.ok(telegramCalls.some(c => c.method === "deleteMessage" && c.payload.message_id === 1003));
+});
+
+test("bannit immédiatement un message de fraude ou spam sans lien, sans bannir une question hors sujet", async () => {
+  await bot.handleUpdate(messageUpdate(1020, "Gagnez 500000 francs garantis, contactez-moi en privé pour recevoir votre argent facile."));
+  assert.ok(telegramCalls.some(c => c.method === "deleteMessage" && c.payload.message_id === 1020));
+  assert.ok(telegramCalls.some(c => c.method === "banChatMember" && c.payload.user_id === 1120));
+
+  telegramCalls.length = 0;
+  await bot.handleUpdate(messageUpdate(1021, "Quelqu'un connaît une bonne école de langues ?"));
+  assert.ok(!telegramCalls.some(c => c.method === "banChatMember"));
+  assert.ok(!telegramCalls.some(c => c.method === "deleteMessage" && c.payload.message_id === 1021));
 });
 
 test("supprime un numéro de carte mais conserve un code postal", async () => {
@@ -182,6 +201,18 @@ test("/id est réservé aux administrateurs et renvoie l'identifiant du groupe",
     entities: [{ offset: 0, length: 3, type: "bot_command" }]
   }));
   assert.ok(!sentMessages.some(m => m.payload.text.startsWith("ID de ce groupe")));
+});
+
+test("/modstatus confirme les droits Telegram effectifs du bot", async () => {
+  membershipStatus = "administrator";
+  await bot.handleUpdate(messageUpdate(1022, "/modstatus", {
+    userId: 1,
+    entities: [{ offset: 0, length: 10, type: "bot_command" }]
+  }));
+  const status = sentMessages.find(m => m.payload.text.includes("État de modération du bot"));
+  assert.ok(status);
+  assert.match(status.payload.text, /Droit de bannir : oui/);
+  assert.match(status.payload.text, /Droit de supprimer les messages : oui/);
 });
 
 test("/regles répond dans un groupe", async () => {
