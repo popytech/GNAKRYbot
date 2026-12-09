@@ -506,7 +506,9 @@ bot.on(["message", "edited_message"], async (ctx) => {
 
   // 4b. Mots interdits (liste modifiable avec /banword)
   const low = text.toLowerCase();
-  if ((await listBanwords()).some(w => low.includes(w))) return punish(ctx, "mot interdit");
+  if ((await listBanwords()).some(w => low.includes(w))) return BAN_ON_SPAM
+    ? banForModeration(ctx, "motif de spam interdit")
+    : punish(ctx, "mot interdit");
 
   // 5. Majuscules excessives
   const letters = text.replace(/[^A-Za-zÀ-ÿ]/g, "");

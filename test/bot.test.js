@@ -18,6 +18,7 @@ let nextMessageId = 1000;
 const originalFetch = globalThis.fetch;
 const { bot, handleDraftAction } = await import("../src/bot.js");
 const { lireSite } = await import("../src/ai.js");
+const { addBanword, removeBanword } = await import("../src/store.js");
 
 bot.botInfo = { id: 900000, is_bot: true, first_name: "GNAKRY ModBot", username: "GnakryModBot" };
 bot.api.config.use(async (_previous, method, payload) => {
@@ -116,6 +117,18 @@ test("bannit immédiatement un message de fraude ou spam sans lien, sans bannir 
   await bot.handleUpdate(messageUpdate(1021, "Quelqu'un connaît une bonne école de langues ?"));
   assert.ok(!telegramCalls.some(c => c.method === "banChatMember"));
   assert.ok(!telegramCalls.some(c => c.method === "deleteMessage" && c.payload.message_id === 1021));
+});
+
+test("bannit immédiatement un terme de spam configuré par les administrateurs", async () => {
+  const word = "spamtestgnakry";
+  await addBanword(word);
+  try {
+    await bot.handleUpdate(messageUpdate(1023, `Message promotionnel ${word}`));
+    assert.ok(telegramCalls.some(c => c.method === "deleteMessage" && c.payload.message_id === 1023));
+    assert.ok(telegramCalls.some(c => c.method === "banChatMember" && c.payload.user_id === 1123));
+  } finally {
+    await removeBanword(word);
+  }
 });
 
 test("supprime un numéro de carte mais conserve un code postal", async () => {
